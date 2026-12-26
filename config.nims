@@ -23,3 +23,10 @@ task extraction, "random machines: what the plugin says against what the procs d
 
 task live, "replaces the code of a running program":
   exec "bash tools/check_live.sh"
+
+task carry, "versions whose state has another type":
+  exec "bash tools/check_carry.sh"
+
+task together, "the live reload with nimony-typedwire next to this repository":
+  exec "bash examples/together/check.sh"
+  exec "bash examples/together/carry/check.sh"

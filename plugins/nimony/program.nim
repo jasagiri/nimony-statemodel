@@ -1,6 +1,6 @@
 ## What the plugin cannot see, because it looks at one module and runs only where a machine
 ## is known: the whole program, as plain nodes. No nimony API here.
-## Decisions: docs/design.md.
+## Decisions: docs/design.md and 0013.
 import std / [strutils, tables]
 import extract
 
@@ -159,3 +159,25 @@ func checkProgram*(modules: seq[Module]): seq[Problem] =
       scanProgram(s, p, locals, i, k, result)
     for f in sharedUnlocked(m.stmts, strict[0].baseName, holders):
       result.add Problem(module: i, at: f.at, text: "statechart " & strict[0].baseName & ": " & f.text)
+
+func lostMachines*(modules: seq[Module], running, replaced: seq[string]): seq[string] =
+  ## The machines that the running program has and of which this version says nothing: a
+  ## machine whose type has another name now would else pass for a new one.
+  ## running: what the program has. replaced: what a conversion of this version takes.
+  result = @[]
+  var machines = initTable[string, bool]()
+  for m in modules:
+    for s in m.stmts:
+      if isMachineDecl(s): machines[s.kid0Text] = true
+  var strict: seq[string] = @[]
+  var unread: seq[Problem] = @[]
+  for i, m in modules:
+    if m.std: continue
+    for k, s in m.stmts: findMarks(s, machines, i, k, unread, strict)
+  for r in running:
+    var known = false
+    for s in strict:
+      if s.baseName == r: known = true
+    for s in replaced:
+      if s == r: known = true
+    if not known: result.add r

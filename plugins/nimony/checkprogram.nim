@@ -1,8 +1,9 @@
 ## Checks a whole program after nimony has compiled it (docs/design.md):
 ##   checkprogram <nimcache> <prog.nim>
 ## Exit code 0: nothing found. 1: found something, one line each. 2: cannot read it.
-import std / [syncio, cmdline, dirs, paths, os, strutils]
+import std / [syncio, cmdline, envvars, dirs, paths, os, strutils]
 import plugins
+import "../../src/nim_statemodel"
 import extract, readtree, program
 
 type Source = object
@@ -40,6 +41,33 @@ proc used(modules: seq[Module], main: int): seq[bool] =
         if modules[i].id == name and not result[i]:
           result[i] = true
           todo.add i
+
+proc records(running, replaced: var seq[string]): bool =
+  ## What tools/live.sh keeps in STATEMODEL_OUT: the machines of the program that runs, and
+  ## those whose state a version that was just allowed converts.
+  result = true
+  let dir = getEnv("STATEMODEL_OUT")
+  if dir.len == 0 or not dirExists(path(dir)): return
+  var files: seq[string] = @[]
+  try:
+    for kind, f in walkDir(path(dir)): files.add $f
+  except ErrorCode as e:
+    stderr.write "checkprogram: cannot read " & dir & ": " & $e & "\n"
+    return false
+  for f in files:
+    if not f.endsWith(".running") and not f.endsWith(".pending"): continue
+    var problem = ""
+    var r = idle()
+    try:
+      r = parseRunning(readFile(f), problem)
+    except ErrorCode as e:
+      problem = $e
+    if problem.len > 0:
+      stderr.write "checkprogram: cannot read " & f & ": " & problem & "\n"
+      return false
+    if f.endsWith(".pending"):
+      if r.replaces.len > 0: replaced.add r.replaces
+    elif r.live: running.add r.machine
 
 proc run(cache, prog: string): int =
   var modules: seq[Module] = @[]
@@ -88,7 +116,15 @@ proc run(cache, prog: string): int =
     let info = sources[p.module].infos[p.at]
     let pos = info.lineCol
     stdout.write info.filePath & "(" & $pos.line & ", " & $(pos.col + 1) & ") Error: " & p.text & "\n"
-  result = if problems.len > 0: 1 else: 0
+  var running: seq[string] = @[]
+  var replaced: seq[string] = @[]
+  if not records(running, replaced): return 2
+  let lost = lostMachines(modules, running, replaced)
+  for m in lost:
+    stdout.write sources[main].file & " Error: the running program has the machine '" & m & "' with invariants, " &
+      "and this version does not say what becomes of it; keep it, or write next to the new type a proc that " &
+      "takes a " & m & " and returns the new type\n"
+  result = if problems.len > 0 or lost.len > 0: 1 else: 0
 
 if paramCount() != 2:
   stderr.write "usage: checkprogram <nimcache> <prog.nim>\n"

@@ -38,9 +38,12 @@ main_module() {
 
 # What was allowed is what runs now. The new time stamp makes nimony ask the check again.
 taken_over() {
-  local p
+  local p old
   for p in "$STATEMODEL_OUT"/*.pending; do
     [ -f "$p" ] || continue
+    # the state of this machine was converted, so the program does not have it any more
+    old=$(sed -n 's/^replaces //p' "$p")
+    [ -z "$old" ] || [ -f "$STATEMODEL_OUT/$old.pending" ] || rm -f "$STATEMODEL_OUT/$old.running"
     cat "$p" > "${p%.pending}.running.new"
     mv "${p%.pending}.running.new" "${p%.pending}.running"
     rm "$p"

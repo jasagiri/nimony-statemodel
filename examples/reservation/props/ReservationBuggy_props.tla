@@ -1,5 +1,5 @@
 ---- MODULE ReservationBuggy_props ----
-\* Hand-written. nim-statemodel never overwrites this file.
+\* Hand-written. nimony-statemodel never overwrites this file.
 EXTENDS ReservationBuggy, Naturals, FiniteSets
 
 \* At most one user holds the confirmed reservation of the slot.

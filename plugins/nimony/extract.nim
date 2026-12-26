@@ -2,7 +2,7 @@
 ## builds the nim_statemodel IR. No nimony API here, so the logic stays apart
 ## from how the tree is read. Decisions: docs/design.md (what a transition
 ## is), docs/design.md (statements are followed in order, and every write to the
-## machine is either in the model or an error).
+## machine is either in the model or an error), docs/design.md (conversions).
 import std / [strutils, options]
 import "../../src/nim_statemodel"
 
@@ -34,6 +34,7 @@ type
     unrecognised*: seq[Verdict]  # var-<machine> routines that are not transitions
     findings*: seq[Finding]   # writes that the model would miss (a compile error)
     problems*: seq[string]    # module-level problems (no fields, no initial state)
+    conversions*: seq[Conversion]  # procs that make the machine out of an older type
 
   ValueKind = enum
     vkBool, vkInt, vkEnum, vkIndex   # vkIndex: a member of an index set
@@ -50,6 +51,7 @@ type
   EnumInfo = object
     name: string
     members: seq[string]
+    fulls: seq[string]   # the symbols; two enums may use the same names
 
   Val = object
     ok: bool
@@ -77,6 +79,9 @@ type
     machine: string
     typeSym: string      # the full symbol of the machine's type
     machineFull: string  # the parameter of the routine that is being read
+    oldFull: string      # in a conversion: the parameter, and machineFull is the result
+    oldFrom: int         # in a conversion: from here on the fields are those of the parameter
+    byElement: bool      # in a conversion, elements of an index set may be named
     ownSuffix: string    # ".modname", which ends the module's symbols
     initProc: string     # full name
     initState: seq[FieldState]
@@ -136,11 +141,11 @@ func findEnum(c: Ctx, name: string): int =
   for i, e in c.enums:
     if e.name == name: return i
 
-func enumOfMember(c: Ctx, member: string): string =
+func enumOfMember(c: Ctx, full: string): string =
   result = ""
   for e in c.enums:
-    for m in e.members:
-      if m == member: return e.name
+    for m in e.fulls:
+      if m == full: return e.name
 
 func isIndexSet(c: Ctx, name: string): bool =
   result = false
@@ -223,13 +228,21 @@ func okVal(e: Expr, kind: ValueKind, enumName = ""): Val =
 func isMachineRef(n: Node, c: Ctx): bool =
   ## 'r' or '(hderef r)' where r is the machine parameter.
   if n.isTag("hderef") or n.isTag("haddr"): isMachineRef(n.kid(0), c)
-  else: n.isSymbolLike and n.text == c.machineFull and n.text.len > 0
+  else: n.isSymbolLike and n.text.len > 0 and (n.text == c.machineFull or n.text == c.oldFull)
 
 func fieldOfDot(n: Node, c: Ctx): int =
   ## Index of the machine field a '(dot r f ...)' reads, or -1.
   result = -1
   if n.isTag("dot") and n.kid(0).isMachineRef(c) and n.kid(1).isSymbolLike:
     result = c.findField(n.kid(1).text)
+    if c.byElement:
+      # two types may have fields of one name, and then also of one symbol
+      var base = n.kid(0)
+      while base.isTag("hderef") or base.isTag("haddr"): base = base.kid(0)
+      let isOld = base.text == c.oldFull
+      result = -1
+      for i, f in c.fields:
+        if f.full == n.kid(1).text and (i >= c.oldFrom) == isOld: return i
 
 func readArray(c: Ctx, st: var Run, fi: int, index: Expr): Expr =
   let f = c.fields[fi]
@@ -239,6 +252,7 @@ func readArray(c: Ctx, st: var Run, fi: int, index: Expr): Expr =
   for l in st.fields[fi].layers:
     if l.each: result = renamed(l.value, l.binder, index)
     elif same(l.index, index): result = l.value
+    elif l.index.kind == ekStr and index.kind == ekStr: discard      # two different elements
     else: result = choose(eq(index, l.index), l.value, result)
 
 func toCond(n: Node, c: Ctx, st: var Run): Val
@@ -248,7 +262,8 @@ func toIndex(n: Node, c: Ctx, st: var Run, setName: string): Val =
     for l in st.locals:
       if l.full == n.text and l.val.ok and l.val.kind == vkIndex and l.val.enumName == setName:
         return l.val
-    if c.enumOfMember(n.text.baseName) == setName:
+    if c.enumOfMember(n.text) == setName:
+      if c.byElement: return okVal(lit(n.text.baseName), vkIndex, setName)
       return failVal("'" & n.text.baseName & "' names one element of " & setName &
         "; the model treats all elements alike")
   failVal("an index is not a parameter of type " & setName)
@@ -260,8 +275,9 @@ func toValue(n: Node, c: Ctx, st: var Run): Val =
   if n.kind == nkSym:
     for l in st.locals:
       if l.full == n.text: return l.val
-    let en = c.enumOfMember(n.text.baseName)
-    if en.len > 0 and n.text.endsWith(c.ownSuffix):
+    let en = c.enumOfMember(n.text)
+    if en.len > 0:
+      if c.isIndexSet(en) and c.byElement: return okVal(lit(n.text.baseName), vkIndex, en)
       if c.isIndexSet(en):
         return failVal("'" & n.text.baseName & "' names one element of " & en &
           "; the model treats all elements alike")
@@ -498,12 +514,51 @@ func setElement(st: var Run, fi: int, index, value: Expr) =
 func setAll(st: var Run, fi: int, binder: string, value: Expr) =
   st.fields[fi].layers.add Layer(each: true, binder: binder, index: tru(), value: value)
 
+func setArray(c: Ctx, st: var Run, fi: int, value: Node) =
+  ## In a conversion: '[a, b, c]', or a whole array of the old type.
+  let f = c.fields[fi]
+  let source = fieldOfDot(value, c)
+  if source >= 0:
+    let s = c.fields[source]
+    if s.indexName != f.indexName or s.kind != f.kind or s.enumName != f.enumName:
+      st.why = "the array for '" & f.name & "' has another type"
+      return
+    let binder = freshName(st, "x")
+    setAll(st, fi, binder, readLayers(c, source, st.fields[source].layers, param(binder)))
+    return
+  let members = c.enums[c.findEnum(f.indexName)].members
+  if not value.isTag("aconstr") or value.kids.len != members.len + 1:
+    st.why = "the array '" & f.name & "' gets something else than one value for each of its elements"
+    return
+  for i in 1 ..< value.kids.len:
+    let v = fits(toValue(value.kids[i], c, st), f)
+    if not v.ok:
+      st.why = v.why
+      return
+    setElement(st, fi, lit(members[i - 1]), v.e)
+
+func construct(c: Ctx, st: var Run, value: Node) =
+  ## 'result = T(a: x, …)' in a conversion. A field that is not written out stays unknown.
+  for kv in value.kids:
+    if not kv.isTag("kv"): continue
+    let fi = c.findField(kv.kid(0).text)
+    if fi < 0:
+      st.why = "it constructs something that is not a " & c.machine
+      return
+    if c.fields[fi].indexName.len > 0: setArray(c, st, fi, kv.kid(1))
+    else:
+      let v = fits(toValue(kv.kid(1), c, st), c.fields[fi])
+      if not v.ok: st.why = v.why
+      else: st.fields[fi].scalar = v.e
+    if st.why.len > 0: return
+
 func execAssign(c: Ctx, st: var Run, place, value: Node, delta: int) =
   ## place = value, or place = place + delta * value for inc and dec.
   st.touched = true
   if place.isMachineRef(c):
     if delta == 0 and calleeOf(value).kind == nkSym and calleeOf(value).text == c.initProc:
       st.fields = c.initState
+    elif c.byElement and value.isTag("oconstr"): construct(c, st, value)
     else:
       st.why = "the whole machine is assigned something else than its initial state"
     return
@@ -516,6 +571,9 @@ func execAssign(c: Ctx, st: var Run, place, value: Node, delta: int) =
     st.why = "it writes to a machine that is not its parameter"
     return
   let f = c.fields[fi]
+  if c.byElement and f.indexName.len > 0 and not place.isTag("arrat") and delta == 0:
+    setArray(c, st, fi, value)
+    return
   var v = failVal("")
   if f.indexName.len > 0 and not place.isTag("arrat"): v = arrayValue(value, c, st, f)
   else: v = toValue(value, c, st)
@@ -613,6 +671,10 @@ func caseBranches(c: Ctx, n: Node, st: var Run, conds: var seq[Expr], bodies: va
     else:
       st.why = "a case branch that is not a plain list of state values"
       return
+  let whole = c.findEnum(sel.enumName)
+  if c.byElement and conds.len > 0 and conds.len == bodies.len and whole >= 0 and
+     covered.len == c.enums[whole].members.len:
+    conds.setLen conds.len - 1       # all values are named, so the last branch is the rest
 
 func ifBranches(c: Ctx, n: Node, st: var Run, conds: var seq[Expr], bodies: var seq[seq[Node]]) =
   for br in n.kids:
@@ -652,7 +714,12 @@ func execFor(c: Ctx, n: Node, st: var Run) =
   for i in 0 ..< c.fields.len:
     let f = c.fields[i]
     if f.indexName.len == 0:
-      if not same(one.fields[i].scalar, before.fields[i].scalar):
+      let now = one.fields[i].scalar
+      if c.byElement and now.kind == ekIf and now.args[1].isTrue and same(now.args[2], before.fields[i].scalar):
+        # 'if cond: result.found = true'
+        st.fields[i].scalar = either(before.fields[i].scalar, exists(u, setName, now.args[0]))
+        st.touched = true
+      elif not same(now, before.fields[i].scalar):
         st.why = "a loop that writes to '" & f.name & "', which every round changes again"
         return
     elif one.fields[i].layers.len > before.fields[i].layers.len:
@@ -668,6 +735,35 @@ func execFor(c: Ctx, n: Node, st: var Run) =
       setAll(st, i, u, last.value)
       st.touched = true
 
+func tally(c: Ctx, n: Node, st: var Run): bool =
+  ## 'for u in Users: if cond: inc n' and 'for u in Users: if cond: found = true'.
+  result = false
+  let setName = loopSet(n, c)
+  if setName.len == 0 or not c.isIndexSet(setName): return
+  let body = bodyOf(n.kid(2))
+  if body.len != 1 or not body[0].isTag("if") or body[0].kids.len != 1 or not body[0].kid(0).isTag("elif"): return
+  let inner = bodyOf(body[0].kid(0).kid(1))
+  if inner.len != 1: return
+  let counts = inner[0].isTag("inc") and inner[0].kid(1).kind == nkSym and inner[0].kids.len == 2
+  let finds = inner[0].isTag("asgn") and inner[0].kid(0).kind == nkSym and inner[0].kid(1).isTag("true")
+  if not counts and not finds: return
+  let target = if counts: inner[0].kid(1).text else: inner[0].kid(0).text
+  let v = n.kid(1).kid(0).kid(0).text
+  st.locals.add Local(full: v, val: okVal(param(v.baseName), vkIndex, setName))
+  let cond = toCond(body[0].kid(0).kid(0), c, st)
+  st.locals.setLen st.locals.len - 1
+  if not cond.ok: return
+  for k in 0 ..< st.locals.len:
+    if st.locals[k].full == target and st.locals[k].val.ok:
+      let old = st.locals[k].val.e
+      if counts and st.locals[k].val.kind == vkInt:
+        let more = count(v.baseName, setName, cond.e)
+        st.locals[k].val = okVal((if old.kind == ekInt and old.intVal == 0: more else: plus(old, more)), vkInt)
+        return true
+      if finds and st.locals[k].val.kind == vkBool:
+        st.locals[k].val = okVal(either(old, exists(v.baseName, setName, cond.e)), vkBool)
+        return true
+
 func execOne(c: Ctx, s: Node, st: var Run) =
   if s.isTag("ret"):
     if writesMachine(s, c): st.why = "a result whose computation writes to the machine"
@@ -676,17 +772,18 @@ func execOne(c: Ctx, s: Node, st: var Run) =
     if writesMachine(s, c): st.why = "a declaration that writes to the machine"
     forgetLocals(st, s.lastKid)
     st.locals.add Local(full: s.kid(0).text, val: toValue(s.lastKid, c, st))
-  elif s.isTag("if") and not isInert(s, c):
+  elif s.isTag("if") and (c.byElement or not isInert(s, c)):
     var conds: seq[Expr] = @[]
     var bodies: seq[seq[Node]] = @[]
     ifBranches(c, s, st, conds, bodies)
     if st.why.len == 0: execBranches(c, conds, bodies, 0, st)
-  elif s.isTag("case") and not isInert(s, c):
+  elif s.isTag("case") and (c.byElement or not isInert(s, c)):
     var conds: seq[Expr] = @[]
     var bodies: seq[seq[Node]] = @[]
     caseBranches(c, s, st, conds, bodies)
     if st.why.len == 0: execBranches(c, conds, bodies, 0, st)
   elif s.isTag("for") and not isInert(s, c): execFor(c, s, st)
+  elif c.byElement and s.isTag("for") and tally(c, s, st): discard
   elif s.isTag("asgn") and not isInert(s, c): execAssign(c, st, s.kid(0), s.kid(1), 0)
   elif (s.isTag("inc") or s.isTag("dec")) and not isInert(s, c):
     let by = if s.kids.len > 2 and s.kid(2).kind != nkEmpty: s.kid(2)
@@ -819,27 +916,6 @@ func returnsIn(c: Ctx, stmts: seq[Node], st: var Run, value: var int): Told =
       result.why = "a '" & s.text & "' inside of a loop"
       return
 
-func countIn(c: Ctx, n: Node, st: var Run): bool =
-  ## 'for u in Users: if cond: inc n' adds a count to n.
-  result = false
-  let setName = loopSet(n, c)
-  if setName.len == 0 or not c.isIndexSet(setName): return
-  let body = bodyOf(n.kid(2))
-  if body.len != 1 or not body[0].isTag("if") or body[0].kids.len != 1 or not body[0].kid(0).isTag("elif"): return
-  let inner = bodyOf(body[0].kid(0).kid(1))
-  if inner.len != 1 or not inner[0].isTag("inc") or inner[0].kid(1).kind != nkSym or inner[0].kids.len > 2: return
-  let v = n.kid(1).kid(0).kid(0).text
-  st.locals.add Local(full: v, val: okVal(param(v.baseName), vkIndex, setName))
-  let cond = toCond(body[0].kid(0).kid(0), c, st)
-  st.locals.setLen st.locals.len - 1
-  if not cond.ok: return
-  for k in 0 ..< st.locals.len:
-    if st.locals[k].full == inner[0].kid(1).text and st.locals[k].val.ok and st.locals[k].val.kind == vkInt:
-      let old = st.locals[k].val.e
-      let more = count(v.baseName, setName, cond.e)
-      st.locals[k].val = okVal((if old.kind == ekInt and old.intVal == 0: more else: plus(old, more)), vkInt)
-      return true
-
 func resultOf(c: Ctx, stmts: seq[Node], start: int, st: var Run, answer: Val): Val =
   ## The value a bool routine returns, when answer is in its result so far.
   var cur = answer
@@ -876,7 +952,7 @@ func resultOf(c: Ctx, stmts: seq[Node], start: int, st: var Run, answer: Val): V
         dec k
       return all
     elif s.isTag("for"):
-      if countIn(c, s, st): continue
+      if tally(c, s, st): continue
       var value = -1
       let whole = @[s]
       let told = returnsIn(c, whole, st, value)
@@ -1178,12 +1254,141 @@ func initialState(c: Ctx, r: Node, routines: seq[Node], problems: var seq[string
     problems.add "the initial state proc '" & procName(r) & "' does not assign 'result = " & c.machine & "(...)'"
   result = st.fields
 
+func varsOf(c: Ctx, fields: seq[FieldInfo], m: var Model) =
+  for f in fields:
+    if f.indexName.len > 0:
+      var known = false
+      for cs in m.constants:
+        if cs.name == f.indexName: known = true
+      if not known:
+        m.constants.add ConstSet(name: f.indexName, elems: c.enums[c.findEnum(f.indexName)].members)
+    var dom = boolDomain()
+    if f.kind == vkEnum: dom = enumDomain(c.enums[c.findEnum(f.enumName)].members)
+    elif f.kind == vkInt: dom = rangeDomain(f.lo, f.hi)
+    m.vars.add StateVar(name: f.name, domain: dom, indexedBy: f.indexName)
+
+const unset = "new "       # begins the name of a field of the result that has no value yet
+
+func folded(e: Expr): Expr =
+  ## e without the questions that are answered once the elements have their names.
+  result = e
+  for i in 0 ..< e.args.len: result.args[i] = folded(e.args[i])
+  if result.kind == ekIf: return choose(result.args[0], result.args[1], result.args[2])
+  if result.kind == ekNot: return negated(result.args[0])
+  if result.kind != ekBin: return
+  let a = result.args[0]
+  let b = result.args[1]
+  if result.op == boAnd: return both(a, b)
+  if result.op == boOr: return either(a, b)
+  if a.kind == ekStr and b.kind == ekStr and (result.op == boEq or result.op == boNeq):
+    return if (a.name == b.name) == (result.op == boEq): tru() else: fls()
+
+func unsaid(e: Expr): string =
+  ## Why e is no value in terms of the old state, or "".
+  result = ""
+  if e.kind in {ekVar, ekIndex} and e.name.startsWith(unset):
+    return "it does not say what '" & e.name.substr(unset.len) & "' becomes in every case"
+  if e.kind == ekBin and ((e.args[0].kind == ekParam and e.args[1].kind == ekStr) or
+                          (e.args[0].kind == ekStr and e.args[1].kind == ekParam)):
+    return "it looks for one element inside of a count"
+  for a in e.args:
+    let why = unsaid(a)
+    if why.len > 0: return why
+
+func assigned(n: Node, target: string): Node =
+  ## 'return x' as 'result = x; return'.
+  result = n
+  if n.isTag("ret") and n.kid(0).kind != nkEmpty and n.kid(0).text != target:
+    let place = Node(kind: nkSym, text: target, ival: 0, kids: @[])
+    result = Node(kind: nkTag, text: "stmts", ival: 0, kids: @[
+      Node(kind: nkTag, text: "asgn", ival: 0, kids: @[place, n.kid(0)]),
+      Node(kind: nkTag, text: "ret", ival: 0, kids: @[emptyNode()])])
+  elif not n.isRoutine:
+    for i in 0 ..< n.kids.len: result.kids[i] = assigned(n.kids[i], target)
+
+func builds(n: Node, c: Ctx): bool =
+  if n.isTag("oconstr") and n.kid(0).isMachineType(c): return true
+  for k in n.kids:
+    if builds(k, c): return true
+  false
+
+func readUpgrade(c: Ctx, r, oldType: Node, routines: seq[Node], why: var string): Conversion =
+  ## 'proc upgrade(old: V1): V2'. It is followed like a transition, but it starts from the
+  ## fields of the old type and says for each element of the new one what it becomes.
+  result = Conversion(source: Model(name: oldType.kid(0).text.baseName), values: @[])
+  var o = c
+  o.fields = @[]
+  var problems: seq[string] = @[]
+  readFields(o, oldType.lastKid, problems)
+  if problems.len > 0:
+    why = "in the old type, " & problems[0]
+    return
+  varsOf(c, o.fields, result.source)
+  var cc = c
+  for i in 0 ..< cc.fields.len: cc.fields[i].name = unset & cc.fields[i].name
+  let fresh = cc.fields.len
+  for f in o.fields: cc.fields.add f
+  cc.byElement = true
+  cc.oldFrom = fresh
+  cc.oldFull = r.kid(4).kid(0).kid(0).text
+  cc.machineFull = "result"
+  let called = ownCall(r.kid(8), c, routines)
+  if called.len > 0 and called != "'" & c.initProc.baseName & "'":
+    why = "it calls " & called & "; a template would be read as if it were written here"
+    return
+  var hidden: seq[Finding] = @[]
+  scan(r.kid(8), cc, routines, 0, false, true, hidden)
+  var st = freshRun(cc)
+  for f in o.fields: cc.initState.add FieldState(scalar: stateVar(f.name), layers: @[])
+  for s in bodyOf(r.kid(8)):
+    if s.isTag("result"): cc.machineFull = s.kid(0).text
+  var body: seq[Node] = @[]
+  for s in bodyOf(r.kid(8)):
+    if s.isTag("result") and s.lastKid.kind == nkEmpty: continue
+    flatten(assigned(s, cc.machineFull), body)
+  if cc.machineFull != "result": scan(r.kid(8), cc, routines, 0, false, true, hidden)
+  if hidden.len > 0:
+    why = hidden[0].text
+    return
+  execList(cc, body, 0, st, false)
+  why = st.why
+  if why.len > 0: return
+  for i in 0 ..< fresh:
+    let f = cc.fields[i]
+    if f.indexName.len == 0:
+      result.values.add assign(c.fields[i].name, st.fields[i].scalar)
+    else:
+      for m in c.enums[c.findEnum(f.indexName)].members:
+        result.values.add assignAt(c.fields[i].name, lit(m), readLayers(cc, i, st.fields[i].layers, lit(m)))
+  for i in 0 ..< result.values.len:
+    result.values[i].value = folded(result.values[i].value)
+    why = unsaid(result.values[i].value)
+    if why.len > 0: return
+
+func isUpgrade(r: Node, c: Ctx, stmts: seq[Node], oldType: var Node): bool =
+  ## It makes a machine out of one value of another object type of this module.
+  result = false
+  if not r.kid(5).isMachineType(c) or r.kid(4).kids.len != 1: return
+  var t = r.kid(4).kid(0).kid(3)
+  if t.isTag("sink"): t = t.kid(0)
+  if t.kind != nkSym or t.text == c.typeSym: return
+  for s in stmts:
+    if s.isTag("type") and s.kid0Text == t.text and s.lastKid.isTag("object"):
+      oldType = s
+      return true
+
+func callsTo(n: Node, full: string): bool =
+  if calleeOf(n).kind == nkSym and calleeOf(n).text == full: return true
+  for k in n.kids:
+    if callsTo(k, full): return true
+  false
+
 func scanImporter*(trigger: string, stmts: seq[Node]): seq[Finding] =
   ## What a module that uses the machine of another one could do to it. Its fields are not
   ## exported there (ST-7), so only the machine as a whole is left.
   result = @[]
-  var c = Ctx(machine: trigger.baseName, typeSym: trigger, machineFull: "", ownSuffix: "", initProc: "init", initState: @[],
-              fields: @[], enums: @[], holders: @[], containers: @[])
+  var c = Ctx(machine: trigger.baseName, typeSym: trigger, machineFull: "", oldFull: "", oldFrom: 0, byElement: false, ownSuffix: "",
+              initProc: "init", initState: @[], fields: @[], enums: @[], holders: @[], containers: @[])
   for s in stmts: collectHolders(s, trigger, c.holders)
   collectContainers(stmts, c)
   for i, s in stmts:
@@ -1195,13 +1400,13 @@ func extractMachine*(trigger: string, stmts: seq[Node], propsNames: seq[string])
   ## trigger: the full symbol of the machine's type. stmts: the statements of the module.
   let machine = trigger.baseName
   result = Extraction(model: Model(name: machine), signatures: @[], harmless: @[], varProcs: 0, transitions: 0,
-                      declined: @[], unrecognised: @[], findings: @[], problems: @[])
+                      declined: @[], unrecognised: @[], findings: @[], problems: @[], conversions: @[])
   var suffix = ""           # "M.0.mod" gives ".mod"
   for ch in trigger:
     if ch == '.': suffix = ""
     suffix.add ch
-  var c = Ctx(machine: machine, typeSym: trigger, machineFull: "", ownSuffix: suffix, initProc: "", initState: @[],
-              fields: @[], enums: @[], holders: @[], containers: @[])
+  var c = Ctx(machine: machine, typeSym: trigger, machineFull: "", oldFull: "", oldFrom: 0, byElement: false, ownSuffix: suffix,
+              initProc: "", initState: @[], fields: @[], enums: @[], holders: @[], containers: @[])
   var obj = emptyNode()
   var routines: seq[Node] = @[]
   var routineAt: seq[int] = @[]
@@ -1213,9 +1418,11 @@ func extractMachine*(trigger: string, stmts: seq[Node], propsNames: seq[string])
     let body = t.lastKid
     let nm = t.kid(0).text.baseName
     if body.isTag("enum"):
-      var ei = EnumInfo(name: nm, members: @[])
+      var ei = EnumInfo(name: nm, members: @[], fulls: @[])
       for k in body.kids:
-        if k.isTag("efld"): ei.members.add k.kid(0).text.baseName
+        if k.isTag("efld"):
+          ei.members.add k.kid(0).text.baseName
+          ei.fulls.add k.kid(0).text
       c.enums.add ei
     elif nm == machine and body.isTag("object"):
       obj = body
@@ -1229,17 +1436,7 @@ func extractMachine*(trigger: string, stmts: seq[Node], propsNames: seq[string])
 
   var m = Model(name: machine, constants: @[], vars: @[], init: @[], transitions: @[],
                 invariants: @[], propsInvariants: propsNames, checkDeadlock: false)
-  for f in c.fields:
-    if f.indexName.len > 0:
-      var known = false
-      for cs in m.constants:
-        if cs.name == f.indexName: known = true
-      if not known:
-        m.constants.add ConstSet(name: f.indexName, elems: c.enums[c.findEnum(f.indexName)].members)
-    var dom = boolDomain()
-    if f.kind == vkEnum: dom = enumDomain(c.enums[c.findEnum(f.enumName)].members)
-    elif f.kind == vkInt: dom = rangeDomain(f.lo, f.hi)
-    m.vars.add StateVar(name: f.name, domain: dom, indexedBy: f.indexName)
+  varsOf(c, c.fields, m)
 
   # initial state: one proc named init* that returns the machine
   var initSeen = 0
@@ -1349,10 +1546,30 @@ func extractMachine*(trigger: string, stmts: seq[Node], propsNames: seq[string])
     result.signatures.add signature(p)
     inc result.transitions
 
+  # conversions from an older type
+  var isConversion: seq[bool] = @[]
+  for i, p in routines:
+    isConversion.add false
+    var oldType = emptyNode()
+    if not strict or i == initAt or not isUpgrade(p, c, stmts, oldType): continue
+    var why = ""
+    let conv = readUpgrade(c, p, oldType, routines, why)
+    if why.len == 0:
+      isConversion[i] = true
+      result.conversions.add conv
+      for k, s in stmts:
+        if callsTo(s, p.kid0Text):
+          result.findings.add Finding(at: k, text: "'" & procName(p) & "' is called here with a " & conv.source.name &
+            " that no program was in; only hand it to the place that holds the state")
+    elif builds(p.kid(8), c) or writesMachine(p.kid(8), c):
+      isConversion[i] = true
+      result.findings.add Finding(at: routineAt[i], text: "the conversion '" & procName(p) & "' cannot be mapped: " & why)
+
   # the rest of the module
   for i, s in stmts:
     var skip = i == routineAt[initAt]
     for k in 0 ..< routines.len:
+      if routineAt[k] == i and isConversion[k]: skip = true
       if routineAt[k] == i and isTransition[k]: skip = true
     if skip or s.isTag("type") or s.isTag("comment"): continue
     if s.isTag("template"):

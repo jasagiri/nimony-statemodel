@@ -7,7 +7,7 @@ all the time over one connection, and the server gets a new version.
 |---|---|
 | the code changes while the server runs, what it sold stays sold | `nifexec` |
 | the client goes on over the same connection; the types of both sides are compared | nimony-typedwire |
-| a version that could sell the slot twice does not get in | nim-statemodel |
+| a version that could sell the slot twice does not get in | nimony-statemodel |
 
 1. `server1.nim`: whoever holds the slot keeps the others out.
 2. `server2.nim`: everybody may hold, the first one to pay gets the slot. Started afresh it is right.
@@ -24,6 +24,9 @@ repository (or `TYPEDWIRE` names it).
 - One connection at a time, so no lock is needed.
 - It needs a `nifexec` in which an address that is no longer used does not keep a global in place.
   Older ones refuse `server3.nim` with "no moment was found".
+
+`carry/` changes the type of the state as well: `upgrade` turns it into the new type, and a version whose
+`upgrade` would let the slot be sold twice is refused before anything is replaced. `carry/check.sh` runs it.
 
 More than one server: `examples/rollout` is the model of giving a version to one after the other, and
 `typedwire/rollout` does it.

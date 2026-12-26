@@ -26,7 +26,8 @@ reload() { # version, exit code, text
 
 use server1 > "$w/prog.nim"; : > "$w/out.txt"
 bash tools/live.sh run "$w/prog.nim" > "$w/out.txt" 2>&1 & s=$!
-for _ in $(seq 600); do grep -q "on port" "$w/out.txt" && break; kill -0 $s || fail "server1"; sleep 0.05; done
+for _ in $(seq 6000); do grep -q "on port" "$w/out.txt" && break; kill -0 $s 2> /dev/null || fail "server1 does not start"; sleep 0.05; done
+grep -q "on port" "$w/out.txt" || fail "server1 does not start"
 use client > "$w/client.nim"
 "$NIMONY" c --nimcache:"$w/nc" -o:"$w/client" "$w/client.nim" > "$w/log.txt" 2>&1 || fail "building the client"
 : > "$w/client.txt"; "$w/client" > "$w/client.txt" 2>&1 & c=$!

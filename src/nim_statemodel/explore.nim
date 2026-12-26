@@ -11,12 +11,17 @@ type
     cells*: seq[int]     # one value per element of every variable, see Layout
     trail*: string       # how it was reached: "Init, Hold(A), Expire(A)"
 
+  Move* = object
+    at*, to*: int        # positions among the states
+    label*: string       # "Hold(A)"
+
   Exploration* = object
     problems*: seq[string]  # why the model cannot be explored
     finished*: bool         # false: stopped at the limit or at a violation
     states*: seq[Known]     # in the order they were found
     violated*: string       # "" or the name of the invariant; "TypeOK" for the domains
     witness*: Known         # the state that violates it
+    moves*: seq[Move]       # what every step does in every state, when asked for
 
   VarPlace = object
     first: int           # the first cell
@@ -93,6 +98,11 @@ func slotOf(names: seq[string], name: string): int =
   for i, n in names:
     if n == name: result = i
 
+func elemPos(s: SetInfo, name: string): int =
+  result = -1
+  for i, x in s.elems:
+    if x == name: return i
+
 func compile(p: var Program, l: var Layout, m: Model, e: Expr, names: seq[string]): int =
   ## names: the bound names, by slot.
   case e.kind
@@ -106,7 +116,14 @@ func compile(p: var Program, l: var Layout, m: Model, e: Expr, names: seq[string
   of ekVar, ekIndex:
     let v = findVarPos(m, e.name)
     var kids: seq[int] = @[]
-    for a in e.args: kids.add compile(p, l, m, a, names)
+    for i, a in e.args:
+      if a.kind == ekStr and v >= 0 and i < l.vars[v].dims.len:
+        # one element, by its name
+        let s = l.sets[l.vars[v].dims[i]]
+        let pos = elemPos(s, a.name)
+        if pos < 0: p.problem = "'" & a.name & "' is not in '" & s.name & "'"
+        kids.add p.add Node(code: ocConst, a: s.lo + pos, b: 0, kids: @[])
+      else: kids.add compile(p, l, m, a, names)
     if v < 0: p.problem = "unknown state variable '" & e.name & "'"
     elif kids.len != l.vars[v].dims.len: p.problem = "wrong number of indexes for '" & e.name & "'"
     result = p.add Node(code: ocCell, a: v, b: 0, kids: kids)
@@ -372,11 +389,11 @@ func brokenBy(m: Model, l: Layout, mc: Machine, cells: seq[int]): string =
     if eval(mc.p, l, inv, cells, slots, bad) == 0 or bad: return mc.invNames[i]
   ""
 
-func explore*(m: Model, starts: seq[Known], limit: int): Exploration =
+func explore*(m: Model, starts: seq[Known], limit: int, withMoves = false): Exploration =
   ## Every state the transitions reach from starts. Stops at the first state that
   ## violates an invariant or leaves a domain.
   result = Exploration(problems: validate(m), finished: false, states: @[], violated: "",
-                       witness: Known(cells: @[], trail: ""))
+                       witness: Known(cells: @[], trail: ""), moves: @[])
   if m.propsInvariants.len > 0:
     result.problems.add "'" & m.propsInvariants[0] & "' is written in TLA+, which only an external checker reads"
   if result.problems.len > 0: return
@@ -385,11 +402,11 @@ func explore*(m: Model, starts: seq[Known], limit: int): Exploration =
   if mc.p.problem.len > 0:
     result.problems.add mc.p.problem
     return
-  var seen = initTable[string, bool]()
+  var seen = initTable[string, int]()
   for s in starts:
     let k = keyOf(s.cells)
     if seen.hasKey(k): continue
-    seen[k] = true
+    seen[k] = result.states.len
     result.states.add s
     result.violated = brokenBy(m, l, mc, s.cells)
     if result.violated.len > 0:
@@ -434,8 +451,8 @@ func explore*(m: Model, starts: seq[Known], limit: int): Exploration =
             result.problems.add "an index in " & step.name & " is outside its set"
             return
           let k = keyOf(next)
-          if not seen.hasKey(k):
-            seen[k] = true
+          let isNew = not seen.hasKey(k)
+          if isNew or withMoves:
             var label = step.name
             if step.params.len > 0:
               label.add "("
@@ -443,6 +460,12 @@ func explore*(m: Model, starts: seq[Known], limit: int): Exploration =
                 if i > 0: label.add " "
                 label.add l.sets[d].elems[pos[i]]
               label.add ")"
+            if withMoves:
+              result.moves.add Move(at: at - 1, to: (if isNew: result.states.len else: seen.getOrDefault(k, 0)), label: label)
+            if not isNew:
+              if not advance(pos, sizes): break
+              continue
+            seen[k] = result.states.len
             let known = Known(cells: next, trail: cur.trail & ", " & label)
             result.states.add known
             result.violated = brokenBy(m, l, mc, next)
@@ -455,7 +478,7 @@ func explore*(m: Model, starts: seq[Known], limit: int): Exploration =
         if not advance(pos, sizes): break
   result.finished = true
 
-func explore*(m: Model, limit = defaultLimit): Exploration =
+func explore*(m: Model, limit = defaultLimit, withMoves = false): Exploration =
   ## Every state the model reaches from its initial states.
   var problems = validate(m)
   var starts: seq[Known] = @[]
@@ -463,5 +486,100 @@ func explore*(m: Model, limit = defaultLimit): Exploration =
     for c in initialCells(m, initLayout(m), limit, problems): starts.add Known(cells: c, trail: "Init")
   if problems.len > 0:
     return Exploration(problems: problems, finished: false, states: @[], violated: "",
-                       witness: Known(cells: @[], trail: ""))
-  explore(m, starts, limit)
+                       witness: Known(cells: @[], trail: ""), moves: @[])
+  explore(m, starts, limit, withMoves)
+
+# ---- from one type to another ----
+
+type
+  Converter* = object
+    ## Values for the variables of a model, computed from the state of another one.
+    problem*: string     # why it cannot be read
+    source: Model        # its sets and those of the model that gets the values
+    layout: Layout
+    p: Program
+    cells: seq[int]      # for each cell of the model that gets the values: the node ...
+    slots: seq[seq[int]] # ... and the values of the bound names
+
+func readConversion*(source, m: Model, values: seq[Update]): Converter =
+  ## values: what every variable of m becomes. They read the variables of source.
+  result = Converter(problem: "", source: source, layout: Layout(vars: @[], sets: @[], texts: @[], cellCount: 0),
+                     p: Program(nodes: @[], problem: ""), cells: @[], slots: @[])
+  for c in m.constants:
+    var known = false
+    for d in source.constants:
+      if d.name == c.name:
+        known = true
+        if members(d) != members(c):
+          result.problem = "the conversion cannot be read: '" & c.name & "' means two things"
+          return
+    if not known: result.source.constants.add c
+  result.layout = initLayout(result.source)
+  let target = initLayout(m)
+  for i in 0 ..< target.cellCount:
+    result.cells.add -1
+    result.slots.add @[]
+  for u in values:
+    let v = findVarPos(m, u.varName)
+    if v < 0:
+      result.problem = "the conversion gives a value to '" & u.varName & "', which is no field"
+      return
+    let place = target.vars[v]
+    let code = compile(result.p, result.layout, result.source, u.value, u.binders)
+    var fixed: seq[int] = @[]       # the position of a named element
+    for i, ix in indexes(u):
+      var pos = -1
+      if ix.kind == ekStr and i < place.dims.len: pos = elemPos(target.sets[place.dims[i]], ix.name)
+      if pos < 0 and result.p.problem.len == 0: result.p.problem = "an index of '" & u.varName & "' is not an element of its set"
+      fixed.add pos
+    if (fixed.len > 0 or u.binders.len == 0) and fixed.len != place.dims.len or
+       u.binders.len > 0 and u.binders.len != place.dims.len:
+      if result.p.problem.len == 0: result.p.problem = "wrong number of indexes for '" & u.varName & "'"
+    if result.p.problem.len > 0:
+      result.problem = "the conversion cannot be read: " & result.p.problem
+      return
+    var at: seq[int] = @[]
+    var sizes: seq[int] = @[]
+    for d in place.dims:
+      at.add 0
+      sizes.add target.sets[d].size
+    var cell = place.first
+    while true:
+      var here = true
+      for i, f in fixed:
+        if at[i] != f: here = false
+      if here:
+        if result.cells[cell] >= 0:
+          result.problem = "the conversion says twice what '" & cellName(m, target, v, cell - place.first) & "' becomes"
+          return
+        result.cells[cell] = code
+        if u.binders.len > 0:
+          for i, d in place.dims: result.slots[cell].add target.sets[d].lo + at[i]
+      inc cell
+      if not advance(at, sizes): break
+  for v in 0 ..< m.vars.len:
+    for i in 0 ..< target.vars[v].count:
+      if result.cells[target.vars[v].first + i] < 0:
+        result.problem = "the conversion does not say what '" & cellName(m, target, v, i) & "' becomes"
+        return
+
+func converted*(c: Converter, m: Model, l: Layout, cells: seq[int], problem: var string): seq[int] =
+  ## The state of m, whose layout is l, for a state of the source.
+  result = @[]
+  for v in 0 ..< m.vars.len:
+    for i in 0 ..< l.vars[v].count:
+      let at = l.vars[v].first + i
+      var slots = c.slots[at]
+      var bad = false
+      let x = eval(c.p, c.layout, c.cells[at], cells, slots, bad)
+      if bad:
+        problem = "the conversion of '" & cellName(m, l, v, i) & "' uses an index that is outside its set"
+        return
+      var text = $x
+      if m.vars[v].domain.kind == dkBool and (x == 0 or x == 1): text = if x == 1: "true" else: "false"
+      elif m.vars[v].domain.kind == dkEnum: text = if x >= 0 and x < c.layout.texts.len: c.layout.texts[x] else: "?"
+      let y = parseCell(m, l, v, text)
+      if cellText(m, l, v, y) != text:
+        problem = "the conversion gives '" & cellName(m, l, v, i) & "' the value " & text & ", which its type does not have"
+        return
+      result.add y

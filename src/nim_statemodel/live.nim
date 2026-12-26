@@ -1,7 +1,8 @@
 ## Decides whether a new version may take over from a program that is running. The
 ## program is in a state that the versions before could reach, which the new version alone
 ## may never reach, so the new version is checked from there and not only from its own
-## initial states. Decisions: docs/design.md.
+## initial states. Decisions: docs/design.md and, for a state whose type
+## changes, docs/design.md.
 import std/strutils
 import model, explore
 
@@ -21,9 +22,17 @@ type
     ## What is known about the program that runs: the states it may be in.
     live*: bool             # false: no program runs yet
     machine*: string
+    replaces*: string       # the machine whose state was converted to get here, or ""
     vars*: seq[RunVar]
     steps*: seq[string]     # the signature of every transition
     states: seq[RunState]
+    carried*: seq[(seq[string], seq[string])]  # what the conversion made of each state,
+                            # both with the cells in the order of the fields
+
+  Conversion* = object
+    ## Turns the state of another version into the new type.
+    source*: Model          # the old type as the new version has it: name, constants, vars
+    values*: seq[Update]    # what every variable becomes; the values read those of source
 
   Takeover* = object
     problems*: seq[string]  # why the new version may not take over; empty: it may
@@ -31,7 +40,7 @@ type
 
 const header = "statemodel-running 1"
 
-func idle*(): Running = Running(live: false, machine: "", vars: @[], steps: @[], states: @[])
+func idle*(): Running = Running(live: false, machine: "", replaces: "", vars: @[], steps: @[], states: @[], carried: @[])
 
 func stateCount*(r: Running): int = r.states.len
 
@@ -39,6 +48,7 @@ func toText*(r: Running): string =
   result = header & "\n"
   if not r.live: return
   result.add "machine " & r.machine & "\n"
+  if r.replaces.len > 0: result.add "replaces " & r.replaces & "\n"
   for v in r.vars:
     var d = "bool"
     if v.kind == dkEnum: d = "enum " & v.values.join(",")
@@ -46,6 +56,7 @@ func toText*(r: Running): string =
     result.add "var " & v.name & "|" & v.indexes.join(";") & "|" & d & "\n"
   for s in r.steps: result.add "step " & s & "\n"
   for s in r.states: result.add "state " & s.cells.join(" ") & "|" & s.trail & "\n"
+  for (was, now) in r.carried: result.add "carried " & was.join(" ") & "|" & now.join(" ") & "\n"
   result.add "end\n"
 
 func number(s: string, ok: var bool): int =
@@ -92,8 +103,15 @@ func parseRunning*(text: string, problem: var string): Running =
     if ended: problem = "text after its end"
     result.live = true
     if line.startsWith("machine "): result.machine = tail(line, 8)
+    elif line.startsWith("replaces "): result.replaces = tail(line, 9)
     elif line.startsWith("step "): result.steps.add tail(line, 5)
     elif line == "end": ended = true
+    elif line.startsWith("carried "):
+      let parts = splitOn(tail(line, 8), '|')
+      if parts.len != 2:
+        problem = "line " & $(i + 1) & " cannot be read"
+        return
+      result.carried.add (splitOn(parts[0], ' '), splitOn(parts[1], ' '))
     elif line.startsWith("var "):
       let parts = splitOn(tail(line, 4), '|')
       if parts.len != 3:
@@ -144,7 +162,7 @@ func cellsOf(v: RunVar): int =
   for s in v.indexes: result = result * splitOn(s, ',').len
 
 func remember(m: Model, steps: seq[string], states: seq[Known]): Running =
-  result = Running(live: true, machine: m.name, vars: @[], steps: steps, states: @[])
+  result = Running(live: true, machine: m.name, replaces: "", vars: @[], steps: steps, states: @[], carried: @[])
   for v in m.vars: result.vars.add describe(m, v)
   let l = initLayout(m)
   for s in states:
@@ -224,11 +242,57 @@ func carryOver(old: Running, m: Model, l: Layout, problems: var seq[string]): se
           c[cell] = start[cell]
       if differs: result.add Known(cells: c, trail: s.trail & ", RELOAD")
 
+func sameVar(a, b: RunVar): bool =
+  a.name == b.name and a.kind == b.kind and a.lo == b.lo and a.hi == b.hi and
+    sameList(a.indexes, b.indexes) and sameList(a.values, b.values)
+
+func convertAll(old: Running, given: Conversion, m: Model, l: Layout, carried: var seq[(seq[string], seq[string])],
+                problems: var seq[string]): seq[Known] =
+  ## The states of old as the conversion leaves them.
+  result = @[]
+  let other = "the conversion takes a '" & old.machine & "' that is not the one the running program has: "
+  if given.source.vars.len != old.vars.len:
+    problems.add other & "the fields differ"
+    return
+  for i, v in given.source.vars:
+    if not sameVar(describe(given.source, v), old.vars[i]):
+      problems.add other & "'" & old.vars[i].name & "' differs"
+      return
+  let conv = readConversion(given.source, m, given.values)
+  if conv.problem.len > 0:
+    problems.add conv.problem
+    return
+  let sl = initLayout(given.source)
+  for s in old.states:
+    var cells: seq[int] = @[]
+    for v in 0 ..< given.source.vars.len:
+      for i in 0 ..< cellsOfVar(sl, v):
+        let text = s.cells[placeOfVar(sl, v) + i]
+        let x = parseCell(given.source, sl, v, text)
+        if cellText(given.source, sl, v, x) != text:
+          problems.add "the record of the running program is damaged"
+          return
+        cells.add x
+    var problem = ""
+    let next = converted(conv, m, l, cells, problem)
+    if problem.len > 0:
+      problems.add problem & ", for " & s.trail
+      return
+    result.add Known(cells: next, trail: s.trail & ", RELOAD (now " & stateText(m, l, next) & ")")
+    var texts: seq[string] = @[]
+    for v in 0 ..< m.vars.len:
+      for i in 0 ..< cellsOfVar(l, v): texts.add cellText(m, l, v, next[placeOfVar(l, v) + i])
+    carried.add (s.cells, texts)
+
 func takeover*(old: Running, m: Model, steps: seq[string], limit = defaultLimit,
-               harmless: seq[string] = @[]): Takeover =
+               harmless: seq[string] = @[], conversions: seq[Conversion] = @[]): Takeover =
   ## May the version described by m and steps replace the program that old describes?
   ## harmless: the signatures of the routines that take the machine and leave it alone. A
   ## transition may become one, and be gone in the version after that.
+  ## conversions: how the state of an older version becomes one of this. The one that takes
+  ## the machine that runs is used; without it the type may only grow. Code that still runs
+  ## the old transitions does so on a state that is not converted yet, so with a conversion
+  ## they may be gone.
   ## Without a running program this is the check of the version itself.
   result = Takeover(problems: @[], next: idle())
   let fresh = explore(m, limit)
@@ -242,16 +306,28 @@ func takeover*(old: Running, m: Model, steps: seq[string], limit = defaultLimit,
   if not old.live:
     result.next = remember(m, steps, fresh.states)
     return
-  if old.machine != m.name: result.problems.add "the running program has the machine '" & old.machine & "'"
+  var given = -1
+  var many = 0
+  for i, c in conversions:
+    if c.source.name == old.machine:
+      given = i
+      inc many
+  if many > 1: result.problems.add "there are " & $many & " conversions from '" & old.machine & "'"
+  elif many == 0 and old.machine != m.name:
+    result.problems.add "the running program has the machine '" & old.machine &
+      "', and nothing says how to turn it into a '" & m.name & "'"
   for s in old.states:
     var want = 0
     for v in old.vars: want = want + cellsOf(v)
     if s.cells.len != want:
       result.problems.add "the record of the running program is damaged"
       break
-  for p in shapeProblems(old, m, steps, harmless): result.problems.add p
+  if many == 0 and old.machine == m.name:
+    for p in shapeProblems(old, m, steps, harmless): result.problems.add p
   if result.problems.len > 0: return
-  var starts = carryOver(old, m, l, result.problems)
+  var carried: seq[(seq[string], seq[string])] = @[]
+  var starts = if given >= 0: convertAll(old, conversions[given], m, l, carried, result.problems)
+               else: carryOver(old, m, l, result.problems)
   if result.problems.len > 0: return
   # A value can also be created after the reload, so the initial states count, too.
   for s in fresh.states: starts.add s
@@ -263,3 +339,6 @@ func takeover*(old: Running, m: Model, steps: seq[string], limit = defaultLimit,
       ex.witness.trail & " leads to " & stateText(m, l, ex.witness.cells)
     return
   result.next = remember(m, steps, ex.states)
+  if given >= 0:
+    result.next.replaces = old.machine
+    result.next.carried = carried

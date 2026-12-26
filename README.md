@@ -1,4 +1,4 @@
-# nim-statemodel
+# nimony-statemodel
 
 Write a state machine in [nimony](https://github.com/nim-lang/nimony), say what must always hold, and the module compiles only if it does. If the program is already running, a new version of it compiles only if the invariants also hold **from every state the running program may be in**.
 
@@ -72,7 +72,17 @@ nimony c --nimcache:nc prog.nim && tools/check_program.sh nc prog.nim
 
 It refuses a machine that threads could reach without a lock (through a pointer, a `ref` or anything that has the machine in it), `emit` and `asm`, and a `mustHold` that nobody reads because the type has no plugin.
 
-For a reload there is more: a field may not disappear, enum values keep their order, and a transition may only disappear after a version in which it does nothing, since code that is being executed can still call the old one.
+For a reload there is more: a field may not disappear unless the state is converted (see below), enum values keep their order, and a transition may only disappear after a version in which it does nothing, since code that is being executed can still call the old one.
+
+### When the state gets another type
+
+`nifexec` does not convert values, [nimony-typedwire](https://github.com/jasagiri/nimony-typedwire) does: the state is kept in a `Slot`, and a proc `upgrade` turns the old type into the new one. If the new version has such a proc, every state the running program may be in goes through it, and the invariants are checked from there on. One version in [`examples/together/carry`](examples/together/carry) forgets to say that the slot is sold, and is refused before anything is converted:
+
+```
+could break 'SoldOnce': Init, Hold(Ann), Pay(Ann), RELOAD (now place[Ann]=Paid place[Bob]=Free sold=false), Take(Bob), Settle(Bob) leads to
+```
+
+The `upgrade` has to be next to the new type and be written like a transition. What cannot be read is refused with the reason, and so is a version that says nothing about the machine before it. Take the state with `current(slot, upgrade)` everywhere: that is not checked.
 
 The plugin also writes the model as TLA+ (`.tla`, `.cfg`), as input of [tlanif](https://github.com/Araq/tlanif) (`.nif`) and as a Mermaid diagram, so that another checker can look at it.
 
@@ -116,7 +126,9 @@ echo explore(m).states.len
 nim test                              # the core, no other tools
 NIMONY=<nimony> nim nimonynegative    # what the plugin accepts and refuses
 NIMONY=<nimony> nim extraction        # random machines
+NIMONY=<nimony> nim carry             # versions whose state has another type
 NIMONY=<nimony> NIFEXEC=<nifexec> nim live
+NIMONY=<nimony> NIFEXEC=<nifexec> nim together   # needs nimony-typedwire next to this repository
 ```
 
 The rules behind the tests are in [docs/design.md](docs/design.md).

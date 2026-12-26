@@ -41,12 +41,26 @@ The rules that the tests name with `SPEC:`.
 - LV-2: states of still older versions go on to count.
 - LV-3: a new invariant is refused if the program may already violate it.
 - LV-4: a new field is taken to be zero and to have its initial value; which one it is depends on how the global is initialized.
-- LV-5: a field that is gone or has another type, or enum values in another order, are refused.
+- LV-5: a field that is gone or has another type, or enum values in another order, are refused, unless there is a conversion (MG).
 - LV-6: a transition that is gone or has another signature is refused, because code that is being executed goes on to call the old one. A transition may get a body that leaves the machine alone, and the version after that may drop it.
 - LV-7: a record that is damaged or cut short is refused. It must not pass for a program with fewer states.
 - LV-8: a version that cannot be checked is refused.
 - LR-1 to LR-8: the same with a real process, see `tools/check_live.sh`.
 - DF-2: for random pairs of versions, the states found by running the procs of both are the states the plugin finds.
+
+## Taking over with a conversion (MG)
+
+- MG-1: if the new version has a conversion, every state the version before could reach goes through it, and the new transitions are followed from there. LV-5 and LV-6 do not apply then.
+- MG-2: without a conversion nothing is guessed. A version that says nothing about a machine of the running program is refused.
+- MG-3: a conversion that cannot be read, or that gives no value for a state that can be reached, is refused with the reason and the state.
+- MG-4: a refusal tells the whole way: the steps of the old version, the reload, the state after the conversion, the steps of the new one.
+- MG-5: the conversion that is checked is the one that runs. The old type in the source has to be the one on record, and nothing else may call the conversion.
+- MG-6: what old code still writes to the old value is not lost. typedwire does not convert while somebody holds the old box, and raises `BadOperation`.
+- MG-7: the converted states go on to count at the next reload.
+
+## Comparing two models (GM)
+
+- GM-5: `difference` follows two models side by side. If they can reach different states or make different steps, it returns a shortest way to the first difference.
 
 ## Reading the code (ST)
 

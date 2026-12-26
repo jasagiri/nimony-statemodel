@@ -95,11 +95,24 @@ proc checkTakeover(ex: Extraction, dir: string): string =
     if w.error.len > 0: return w.error
   dependsOn running
   var problem = ""
-  let old = parseRunning(readText(running, problem), problem)
+  var old = parseRunning(readText(running, problem), problem)
   if problem.len > 0: return "cannot tell what the running program does, " & running & ": " & problem
+  if not old.live:
+    # The type of the state may have had another name (docs/design.md).
+    for c in ex.conversions:
+      let before = dir & "/" & c.source.name & ".running"
+      if not fileExists(before): continue
+      dependsOn before
+      let earlier = parseRunning(readText(before, problem), problem)
+      if problem.len > 0: return "cannot tell what the running program does, " & before & ": " & problem
+      if not earlier.live: continue
+      if old.live and old.machine != earlier.machine:
+        return "the running program has the machines '" & old.machine & "' and '" & earlier.machine &
+          "', and both would become a '" & ex.model.name & "'"
+      old = earlier
   if old.live and fileExists(pending):
     return "a version was allowed to take over and nobody said whether it did, see " & pending
-  let t = takeover(old, ex.model, ex.signatures, defaultLimit, ex.harmless)
+  let t = takeover(old, ex.model, ex.signatures, defaultLimit, ex.harmless, ex.conversions)
   if t.problems.len > 0: return t.problems[0]
   let w = writeAll(dir, @[(ex.model.name & ".pending", toText(t.next), false)])
   if w.error.len > 0: return w.error
@@ -193,6 +206,13 @@ proc process(inp: NifCursor, typesIn: NifCursor): NifBuilder =
     if ex.model.invariants.len > 0:
       let refused = checkTakeover(ex, outDir())
       if refused.len > 0: return failTree("statechart " & machine & ": " & refused, info)
+    if getEnv("STATEMODEL_MOVES").len > 0:
+      # for whoever compares this with another model (docs/design.md)
+      var problem = ""
+      let moves = movesOf(ex.model, problem)
+      if problem.len > 0: return failTree("statechart " & machine & ": " & problem, info)
+      let m = writeAll(outDir(), @[(machine & ".moves", toText(moves), false)])
+      if m.error.len > 0: return failTree("statechart " & machine & ": " & m.error, info)
   result = passThrough(inp)
 
 var inp = loadPluginInput()

@@ -1,0 +1,1 @@
+could break 'SoldOnce': Init, Hold(Ann), Pay(Ann), RELOAD (now place[Ann]=Paid place[Bob]=Free sold=false), Take(Bob), Settle(Bob) leads to place[Ann]=Paid place[Bob]=Paid sold=true
