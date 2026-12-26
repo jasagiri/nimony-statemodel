@@ -17,6 +17,8 @@ out=$PWD/bin/nimonynegative
 rm -rf "$out"
 mkdir -p "$out"
 failures=0
+# An importer reads what the plugin wrote about the other module, so that one may not come from the cache.
+cache() { case "$1" in *import*) echo "$out/nc_$1" ;; *) echo "$out/nc" ;; esac; }
 
 for msgs in "$dir"/*.msgs; do
   name=$(basename "$msgs" .msgs)
@@ -25,7 +27,7 @@ for msgs in "$dir"/*.msgs; do
   for p in "$dir/$name".*_props.tla; do
     [ -f "$p" ] && cp "$p" "$out/$name/${p#"$dir/$name."}"
   done
-  log=$(STATEMODEL_OUT="$out/$name" "$nimony" c "$dir/$name.nim" 2>&1) && {
+  log=$(STATEMODEL_OUT="$out/$name" "$nimony" c --nimcache:"$(cache "$name")" "$dir/$name.nim" 2>&1) && {
     echo "FAIL: $name compiled, but the plugin should refuse it" >&2; failures=$((failures+1)); continue; }
   while IFS= read -r want; do
     [ -z "$want" ] && continue
@@ -39,7 +41,7 @@ done
 for ok in "$dir"/ok_*.nim; do
   name=$(basename "$ok" .nim)
   case "$name" in *_defs) continue ;; esac
-  STATEMODEL_OUT="$out/$name" "$nimony" c -r "$ok" >/dev/null 2>"$out/$name.err" || {
+  STATEMODEL_OUT="$out/$name" "$nimony" c -r --nimcache:"$(cache "$name")" "$ok" >/dev/null 2>"$out/$name.err" || {
     echo "FAIL: $name did not compile and run" >&2; cat "$out/$name.err" >&2; failures=$((failures+1)); continue; }
   report="$dir/$name.report"
   if [ -f "$report" ]; then

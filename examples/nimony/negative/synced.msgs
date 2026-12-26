@@ -1,0 +1,1 @@
+a .sync proc may run in two threads at once

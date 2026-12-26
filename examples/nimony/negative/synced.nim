@@ -6,7 +6,7 @@ type
     Off, On
   Gate {.plugin: "../../../plugins/nimony/statechart".} = object
     mode: Modes
-    ready: bool
+    ready: bool = true
 
 proc initGate(): Gate =
   result = Gate(mode: Off, ready: true)
@@ -14,8 +14,6 @@ proc initGate(): Gate =
 func onIsReady(g: Gate): bool {.mustHold.} =
   g.ready or g.mode == Off
 
-proc open(g: var Gate) =
+proc open(g: var Gate) {.sync.} =
   g.mode = On
 
-var g = initGate()
-let h = move(g)

@@ -8,7 +8,7 @@ type
     A, B
   Gate {.plugin: "../../../plugins/nimony/statechart".} = object
     held: array[Users, bool]
-    ready: bool
+    ready: bool = true
 
 proc initGate(): Gate =
   result = Gate(held: [false, false], ready: true)

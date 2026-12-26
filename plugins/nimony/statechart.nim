@@ -41,6 +41,16 @@ proc toNode(n: var NifCursor): Node =
   else:
     inc n
 
+proc readModule(n: var NifCursor, stmts: var seq[Node], infos: var seq[LineInfo]) =
+  ## What include, when and the call of a template leave behind is a list in the list. All
+  ## of it is on the level of the module.
+  if n.kind == TagLit and n.tagText == "stmts":
+    n.into:
+      while n.hasMore: readModule n, stmts, infos
+  else:
+    infos.add n.info
+    stmts.add toNode(n)
+
 proc outDir(): string =
   result = getEnv("STATEMODEL_OUT")
   if result.len == 0: result = "statechart"
@@ -108,6 +118,12 @@ proc readText(path: string, problem: var string): string =
   except ErrorCode as e:
     problem = "cannot read " & path & ": " & $e
 
+proc checksInvariants(report: string, problem: var string): bool =
+  ## What the module that defines the machine wrote about it. That one is compiled first, so
+  ## without its report nothing is known (its result came from a cache of another output directory).
+  result = "invariants checked while compiling" in readText(report, problem)
+  if problem.len == 0: dependsOn report
+
 proc checkTakeover(ex: Extraction, dir: string): string =
   ## Lets the module compile only if its invariants hold, also when it replaces the
   ## version that is running (docs/design.md). Returns why not, or "".
@@ -139,9 +155,7 @@ proc process(inp: NifCursor, typesIn: NifCursor): NifBuilder =
   var stmts: seq[Node] = @[]
   var infos: seq[LineInfo] = @[]
   var body = firstChild(inp)
-  while body.hasMore:
-    infos.add body.info
-    stmts.add toNode(body)
+  while body.hasMore: readModule body, stmts, infos
   # the types that triggered us: bare symbols
   var triggers: seq[string] = @[]
   var tc = typesIn
@@ -156,8 +170,18 @@ proc process(inp: NifCursor, typesIn: NifCursor): NifBuilder =
       if t.kind == nkTag and t.text == "type" and t.kid0Text == trig:
         declared = true
         info = infos[i]
-    if not declared: continue    # an importer: the definition is not here
     let machine = baseName(trig)
+    if not declared:             # an importer: the definition is not here
+      for f in unreadInvariants(stmts, trig, false):
+        return failTree("statechart " & machine & ": " & f.text, infos[f.at])
+      var problem = ""
+      let strict = checksInvariants(outDir() & "/" & machine & ".report.txt", problem)
+      if problem.len > 0:
+        return failTree("statechart " & machine & ": " & problem & "; compile again with an empty nimcache", infos[0])
+      if strict:
+        for f in scanImporter(trig, stmts):
+          return failTree("statechart " & machine & ": " & f.text, infos[f.at])
+      continue
     let inv = invariantNames(info.filePath, machine)
     let ex = extractMachine(trig, stmts, inv)
     if ex.problems.len > 0:

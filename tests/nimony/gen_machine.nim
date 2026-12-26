@@ -192,12 +192,14 @@ proc main() =
       (if np > 0: ", " & users.join(", ") else: "") & ")\n" & ind & "  visit t\n"
     calls.add one
     nextCalls.add one.replace("step" & $i, "next" & $i)
-  let common = "    st: array[Users, Mode]\n    has: array[Users, bool]\n    mode: Mode\n    flag: bool\n    n: range[0..2]\n"
+  let mode0 = pick("Red", "Green")
+  let flag0 = pick("true", "false")
+  let common = "    st: array[Users, Mode]\n    has: array[Users, bool]\n    mode: Mode = " & mode0 & "\n    flag: bool = " & flag0 &
+    "\n    n: range[0..2]\n"
   let types = "import std/syncio\nimport \"" & root & "/src/nim_statemodel/marks\"\ntype\n  Users = enum\n    A, B\n" &
     "  Mode = enum\n    Red, Green, Blue\n"
   let start = "\ntemplate isRed(g: Gate): bool = g.mode == Red\n\nproc initGate(): Gate =\n" &
-    "  result = Gate(st: [Red, Red], has: [false, false], mode: " & pick("Red", "Green") & ", flag: " &
-    pick("true", "false") & ", n: 0)\n\n"
+    "  result = Gate(st: [Red, Red], has: [false, false], mode: " & mode0 & ", flag: " & flag0 & ", n: 0)\n\n"
   let inv = invariant()
   writeFile dir / "model.nim", types & "  Gate {.plugin: \"" & root & "/plugins/nimony/statechart\".} = object\n" &
     common & start & "func wanted(g: Gate): bool {.mustHold.} =\n" & inv & "\n" & procs

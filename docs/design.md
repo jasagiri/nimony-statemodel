@@ -58,4 +58,9 @@ The rules that the tests name with `SPEC:`.
 - ST-6: invariants are `bool` functions with the mark `mustHold`.
 - ST-7: a machine with invariants has no exported fields, is constructed only in its `init…` proc, and has no `.inline` transitions.
 - ST-8: elements of an index set are not named, since the model treats them alike.
+- ST-9: in a machine with invariants, the default value of every field is its initial value, so that `newSeq`, `setLen`, `move` and `default` make a machine in its initial state.
+- ST-10: with invariants, a variable without a value, a `.noinit` result, a procedure with `uninit` in its name, a cast to the machine, and `emit` or `asm` in a module that uses the machine are refused.
+- ST-11: with invariants, a transition has no `requires`, since compiling without bound checks removes it.
+- ST-12: what `include`, `when` and templates leave in the module is read like the rest of it.
+- ST-13: an invariant in a place where it would not be read is an error.
 - DF-1: for random machines, the states found by running the procs are the states the plugin finds, and both agree on the invariant.

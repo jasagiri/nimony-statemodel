@@ -1,0 +1,1 @@
+'newSeqUninit' in a module that uses Gate could make one

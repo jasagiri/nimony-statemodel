@@ -3,9 +3,9 @@
 # plugin writes their model files, and
 #   - the .tla, .cfg, .mmd and every .nif (also the one of each property) equal the goldens that the hand-written IR
 #     (examples/reservation/reservation_models.nim) produces (tests/golden),
-#   - tla-ts finds the double confirmation in the buggy one and nothing in the
+#   - tlanif finds the double confirmation in the buggy one and nothing in the
 #     fixed one (tools/check.sh).
-# Needs a nimony build and the tla-ts tools of tools/check.sh.
+# Needs a nimony build and tlanif (tools/check.sh).
 #
 #   NIMONY=<path to nimony> tools/check_nimony_plugin.sh
 set -euo pipefail
@@ -23,7 +23,7 @@ for pair in "buggy ReservationBuggy" "fixed ReservationFixed"; do
   for ext in tla cfg mmd nif; do
     cmp "$out/$2.$ext" "tests/golden/$2.$ext" || { echo "FAIL: $2.$ext differs from the golden" >&2; exit 1; }
   done
-  # the file of each property, as the gate of tools/check_tlanif.sh reads them
+  # the file of each property, which the plugin writes for a run on one of them
   for g in tests/golden/$2.*.nif; do
     cmp "$out/$(basename "$g")" "$g" || { echo "FAIL: $(basename "$g") differs from the golden" >&2; exit 1; }
   done

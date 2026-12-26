@@ -6,7 +6,7 @@ type
     Off, On
   Gate {.plugin: "../../../plugins/nimony/statechart".} = object
     mode: Modes
-    ready: bool
+    ready: bool = true
 
 proc initGate(): Gate =
   result = Gate(mode: Off, ready: true)

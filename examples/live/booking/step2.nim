@@ -11,7 +11,7 @@ type
     Away, Held, Paid
   Booking {.plugin: "../../../plugins/nimony/statechart".} = object
     status: array[Users, Status]
-    slotFree: bool
+    slotFree: bool = true
     sold: bool
 
 func soldOnce(b: Booking): bool {.mustHold.} =

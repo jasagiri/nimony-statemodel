@@ -33,7 +33,7 @@ statechart Booking: the running program could break 'SoldOnce':
 
 ## Try it
 
-You need nimony built from [#3651](https://github.com/nim-lang/nimony/pull/3651), with `nifexec`, on Linux x86-64 (macOS arm64 is not tested).
+You need nimony built from [#3651](https://github.com/nim-lang/nimony/pull/3651), with `nifexec`, on Linux x86-64 or macOS arm64.
 
 ```sh
 export NIMONY=<nimony> NIFEXEC=<nifexec>
@@ -59,8 +59,9 @@ Booking {.plugin: "path/to/plugins/nimony/statechart".} = object
 ```
 
 - **Fields**: `bool`, enums, `range[a..b]`, and arrays of them over an enum. Keep other data in another object.
-- **Transitions**: every `proc` or `func` that changes the machine through a `var` parameter. They may use `if`, `case`, `for u in Users`, `let`, an early `return`, `requires`, templates and a result.
-- **Invariants**: a `func` from the machine to `bool`, with loops, counting and early returns.
+- **Transitions**: every `proc` or `func` that changes the machine through a `var` parameter. They may use `if`, `case`, `for u in Users`, `let`, an early `return`, templates and a result. A machine without invariants may also use `requires`; with invariants use an `if`, because `-d:danger` removes the check that `requires` stands for.
+- **Invariants**: a `func` from the machine to `bool`, with loops, counting and early returns. It is written next to the type, also through `include`, `when` or a template. In a place where nobody would check it, it is a compile error.
+- **The start**: the default values of the fields are the values that `init…` gives, so that `newSeq`, `setLen` and `default` make a machine in its initial state, too.
 - **Everything else that could change the machine is a compile error**, with the reason: a write outside of a transition, an address of a field, a `.passive` transition, a call from one transition to another. The model does not silently leave out a write it recognizes.
 
 For a reload there is more: a field may not disappear, enum values keep their order, and a transition may only disappear after a version in which it does nothing, since code that is being executed can still call the old one.
@@ -72,14 +73,16 @@ The plugin also writes the model as TLA+ (`.tla`, `.cfg`), as input of [tlanif](
 - It visits all states of a finite machine. It is not a proof about unbounded data, and a verifier such as Dafny or SPARK says much more about a single version of a program. What this adds is the step between two versions.
 - More than 200 000 states are an error, not a pass.
 - One thread per machine. A transition is taken as one step.
-- It does not see a machine that a library makes without `init…`, as `newSeq` and `setLen` do with zeroed elements, or one that is changed through `emit`. `requires` counts because nimony checks it at run time, so do not turn these checks off.
+- It does not see what `emit` does in a module that does not use the machine, or a machine that another thread gets through a pointer.
+- A `mustHold` on a type without the plugin is not checked by anybody.
+- What a C library keeps in its memory is not part of the model.
 - Always reload with `tools/live.sh`: the plugin cannot see whether a reload took place.
 
 The idea of verifying an update together with the version before it is older than this repository, see Hayden, Magill, Hicks, N. Foster and J. S. Foster, *Specifying and Verifying the Correctness of Dynamic Software Updates* (VSTTE 2012).
 
 ## Why believe the plugin
 
-`tools/check_extraction.sh` makes random state machines, runs their procs for real and compares the states they reach with what the plugin says. It does the same for pairs of versions. It has found a mistake in the plugin that all handwritten examples had missed.
+`tools/check_extraction.sh` makes random state machines, runs their procs for real and compares the states they reach with what the plugin says. It does the same for pairs of versions. With `TLANIF=<tlanif>` it also compares the number of states and the verdict with those of tlanif, which reads the model from a file. It has found a mistake in the plugin that all handwritten examples had missed.
 
 ## Without nimony
 
