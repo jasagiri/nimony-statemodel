@@ -35,5 +35,7 @@ proc main() {.raises.} =
   join b
 try: main()
 except: quit 1
-doAssert g.mode == On
+withLock guard:
+  {.cast(assumeSync).}:
+    doAssert g.mode == On
 echo "ok_threads"

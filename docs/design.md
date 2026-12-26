@@ -45,7 +45,7 @@ The rules that the tests name with `SPEC:`.
 - LV-6: a transition that is gone or has another signature is refused, because code that is being executed goes on to call the old one. A transition may get a body that leaves the machine alone, and the version after that may drop it.
 - LV-7: a record that is damaged or cut short is refused. It must not pass for a program with fewer states.
 - LV-8: a version that cannot be checked is refused.
-- LR-1 to LR-7: the same with a real process, see `tools/check_live.sh`.
+- LR-1 to LR-8: the same with a real process, see `tools/check_live.sh`.
 - DF-2: for random pairs of versions, the states found by running the procs of both are the states the plugin finds.
 
 ## Reading the code (ST)
@@ -63,4 +63,17 @@ The rules that the tests name with `SPEC:`.
 - ST-11: with invariants, a transition has no `requires`, since compiling without bound checks removes it.
 - ST-12: what `include`, `when` and templates leave in the module is read like the rest of it.
 - ST-13: an invariant in a place where it would not be read is an error.
+
+## The whole program (WP)
+
+nimony leaves every module, after its semantic check, in the nimcache. `tools/check_program.sh` reads them with the library that plugins use.
+
+- WP-1: the address of something that leads to a machine with invariants, and a cast to or from it, are refused. Fields, arrays, `ref`s and instances of generics are followed through all modules.
+- WP-2: a global that leads to such a machine is used in `{.cast(assumeSync).}` only with a lock.
+- WP-3: `emit` and `asm` are refused. The native backend leaves `emit` out without a word. C goes into a file of its own, with `{.compile.}`.
+- WP-4: a `mustHold` routine that takes no machine is refused.
+- WP-5: only modules that the main module reaches by imports count. The nimcache still has those of earlier versions.
+- WP-6: `tools/live.sh` runs this check on every start and reload.
+
+Code of the standard library, also as a template or a generic in the program, and the hooks that the compiler makes are trusted.
 - DF-1: for random machines, the states found by running the procs are the states the plugin finds, and both agree on the invariant.

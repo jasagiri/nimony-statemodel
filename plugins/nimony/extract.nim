@@ -96,20 +96,24 @@ type
     crossReads: seq[string]   # arrays read in the loop at another index
     why: string          # not empty: the routine cannot be mapped
 
-func emptyNode(): Node = Node(kind: nkEmpty, text: "", ival: 0, kids: @[])
+func emptyNode*(): Node = Node(kind: nkEmpty, text: "", ival: 0, kids: @[])
 
-func isTag(n: Node, t: string): bool = n.kind == nkTag and n.text == t
+func isTag*(n: Node, t: string): bool = n.kind == nkTag and n.text == t
 
-func kid(n: Node, i: int): Node =
+func kid*(n: Node, i: int): Node =
   if i >= 0 and i < n.kids.len: n.kids[i] else: emptyNode()
 
-func lastKid(n: Node): Node = n.kid(n.kids.len - 1)
+func lastKid*(n: Node): Node = n.kid(n.kids.len - 1)
 
 func baseName*(s: string): string =
   result = ""
   for c in s:
     if c == '.': break
     result.add c
+
+func isUnsafeTag*(t: string): bool =
+  ## What goes around the rules of the language.
+  t == "addr" or t == "cast" or t == "emit" or t == "asm" or t == "pragmax" or t == "hconv" or t == "conv"
 
 func isSymbolLike(n: Node): bool = n.kind == nkSym or n.kind == nkSymDef
 
@@ -379,7 +383,7 @@ func leaves(n: Node): bool =
 
 func isInert(n: Node, c: Ctx): bool = not writesMachine(n, c) and not leaves(n)
 
-func calleeOf(n: Node): Node =
+func calleeOf*(n: Node): Node =
   if n.isTag("call") or n.isTag("cmd") or n.isTag("callstrlit") or n.isTag("infix") or
      n.isTag("prefix") or n.isTag("hcall") or n.isTag("proccall"): n.kid(0)
   else: emptyNode()
@@ -1047,19 +1051,39 @@ func isTrustMe(n: Node): bool =
         for q in p.kid(0).kids:
           if q.isTag("assumeSync"): result = true
 
-func scanShared(n: Node, c: Ctx, at: int, locked: bool, outp: var seq[Finding]) =
+func scanShared(n: Node, machine: string, holders: seq[string], at: int, trusting, locked: bool, outp: var seq[Finding]) =
   ## nimony refuses a global that threads could share, except where it is told to trust the
   ## program. There a machine needs a lock, or its transitions are not single steps.
-  if n.isTrustMe and not locked and mentions(n, c.holders):
-    outp.add Finding(at: at, text: "a " & c.machine & " is used in '{.cast(assumeSync).}' without a lock; put it into 'withLock'")
-    return
+  ## holders: every name of something that is a machine or leads to one.
+  if n.kind == nkSym and trusting and not locked:
+    for h in holders:
+      if h == n.text and (outp.len == 0 or outp[outp.len - 1].at != at):
+        outp.add Finding(at: at, text: "a " & machine & " is used in '{.cast(assumeSync).}' without a lock; put it into 'withLock'")
+  let inner = trusting or n.isTrustMe
   var held = locked
   for k in n.kids:
-    scanShared(k, c, at, held, outp)
+    scanShared(k, machine, holders, at, inner, held, outp)
     let callee = calleeOf(k)
     if callee.kind == nkSym and n.isTag("stmts"):
       if callee.text.baseName == "acquire": held = true
       elif callee.text.baseName == "release": held = locked
+
+func calls(n: Node, name: string): bool =
+  result = calleeOf(n).isSymbolLike and calleeOf(n).text.baseName == name
+  for k in n.kids:
+    if calls(k, name): return true
+
+func sharedUnlocked*(stmts: seq[Node], machine: string, holders: seq[string]): seq[Finding] =
+  ## What a module does with a machine that threads may share. 'withLock' on the level of the
+  ## module is there as the statements it stands for, from the acquire to the one with the release.
+  result = @[]
+  var held = false
+  for i, s in stmts:
+    if s.isTag("type") or s.isTag("comment") or s.isTag("template"): continue
+    scanShared(s, machine, holders, i, false, held, result)
+    if not s.isRoutine:
+      if calls(s, "release"): held = false
+      elif calleeOf(s).isSymbolLike and calleeOf(s).text.baseName == "acquire": held = true
 
 func scan(n: Node, c: Ctx, routines: seq[Node], at: int, strict, inside: bool, outp: var seq[Finding]) =
   ## Everything that changes a machine, or could, without being a statement of a
@@ -1100,7 +1124,7 @@ func scan(n: Node, c: Ctx, routines: seq[Node], at: int, strict, inside: bool, o
   if strict and callee.kind == nkSym and "uninit" in callee.text.baseName.toLowerAscii:
     outp.add Finding(at: at, text: "'" & callee.text.baseName & "' in a module that uses " & c.machine & " could make one without its initial state")
   if strict and (n.isTag("emit") or n.isTag("asm")):
-    outp.add Finding(at: at, text: "'" & n.text & "' could change a " & c.machine & " unseen; move it to a module that does not use " & c.machine)
+    outp.add Finding(at: at, text: "'" & n.text & "' could change a " & c.machine & " unseen; put the C into a file of its own and use {.compile.}")
   for k in n.kids: scan(k, c, routines, at, strict, inside, outp)
 
 func defaultState(c: Ctx, problems: var seq[string]): seq[Expr] =
@@ -1165,7 +1189,7 @@ func scanImporter*(trigger: string, stmts: seq[Node]): seq[Finding] =
   for i, s in stmts:
     if s.isTag("type") or s.isTag("comment") or s.isTag("template"): continue
     scan(s, c, @[], i, true, false, result)
-    scanShared(s, c, i, false, result)
+  for f in sharedUnlocked(stmts, c.machine, c.holders): result.add f
 
 func extractMachine*(trigger: string, stmts: seq[Node], propsNames: seq[string]): Extraction =
   ## trigger: the full symbol of the machine's type. stmts: the statements of the module.
@@ -1336,8 +1360,8 @@ func extractMachine*(trigger: string, stmts: seq[Node], propsNames: seq[string])
         result.findings.add Finding(at: i, text: "the exported template '" & procName(s) & "' uses fields of " & machine & " in other modules")
       continue
     scan(s, c, routines, i, strict, false, result.findings)
-    if strict: scanShared(s, c, i, false, result.findings)
   if strict:
+    for f in sharedUnlocked(stmts, c.machine, c.holders): result.findings.add f
     for f in obj.kids:
       if f.isTag("fld") and f.isExported:
         result.findings.add Finding(at: -1, text: "the field '" & f.kid(0).text.baseName &

@@ -1,0 +1,45 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+env:
+  NIM_VERSION: '2.4.4'
+
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: nim test
+
+  # The plugin with the nimony of today, so that a change there is noticed here.
+  nimony:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build nimony
+        run: |
+          git clone --depth 1 https://github.com/nim-lang/nimony ../nimony
+          cd ../nimony
+          git log -1 --format=%H
+          nim c -r src/hastur/hastur build all
+      - run: nim nimonycheck
+        env:
+          NIMONY: ${{ github.workspace }}/../nimony/bin/nimony
+      - run: nim nimonynegative
+        env:
+          NIMONY: ${{ github.workspace }}/../nimony/bin/nimony

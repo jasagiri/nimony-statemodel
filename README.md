@@ -64,6 +64,14 @@ Booking {.plugin: "path/to/plugins/nimony/statechart".} = object
 - **The start**: the default values of the fields are the values that `init…` gives, so that `newSeq`, `setLen` and `default` make a machine in its initial state, too.
 - **Everything else that could change the machine is a compile error**, with the reason: a write outside of a transition, an address of a field, a `.passive` transition, a call from one transition to another. The model does not silently leave out a write it recognizes.
 
+A plugin sees one module at a time. What only the whole program shows is checked after compiling, by `tools/live.sh` on every start and reload, and otherwise by
+
+```sh
+nimony c --nimcache:nc prog.nim && tools/check_program.sh nc prog.nim
+```
+
+It refuses a machine that threads could reach without a lock (through a pointer, a `ref` or anything that has the machine in it), `emit` and `asm`, and a `mustHold` that nobody reads because the type has no plugin.
+
 For a reload there is more: a field may not disappear, enum values keep their order, and a transition may only disappear after a version in which it does nothing, since code that is being executed can still call the old one.
 
 The plugin also writes the model as TLA+ (`.tla`, `.cfg`), as input of [tlanif](https://github.com/Araq/tlanif) (`.nif`) and as a Mermaid diagram, so that another checker can look at it.
@@ -72,10 +80,9 @@ The plugin also writes the model as TLA+ (`.tla`, `.cfg`), as input of [tlanif](
 
 - It visits all states of a finite machine. It is not a proof about unbounded data, and a verifier such as Dafny or SPARK says much more about a single version of a program. What this adds is the step between two versions.
 - More than 200 000 states are an error, not a pass.
-- One thread per machine. A transition is taken as one step.
-- It does not see what `emit` does in a module that does not use the machine, or a machine that another thread gets through a pointer.
-- A `mustHold` on a type without the plugin is not checked by anybody.
-- What a C library keeps in its memory is not part of the model.
+- Threads share a machine only as a global that is used in `withLock`. A transition is taken as one step, so everything else is refused, also what would be right.
+- It does not look into C files, and what a C library keeps in its memory is not part of the model.
+- `{.feature: "assumeSync".}` says that a program has a single thread. Nobody checks whether that is true.
 - Always reload with `tools/live.sh`: the plugin cannot see whether a reload took place.
 
 The idea of verifying an update together with the version before it is older than this repository, see Hayden, Magill, Hicks, N. Foster and J. S. Foster, *Specifying and Verifying the Correctness of Dynamic Software Updates* (VSTTE 2012).
@@ -112,4 +119,14 @@ NIMONY=<nimony> nim extraction        # random machines
 NIMONY=<nimony> NIFEXEC=<nifexec> nim live
 ```
 
-The rules behind the tests are in [docs/design.md](docs/design.md). MIT license.
+The rules behind the tests are in [docs/design.md](docs/design.md).
+
+## Support and commercial use
+
+The MIT license allows commercial use. Bugs and questions go to the issues of this repository.
+
+There is no paid support. We are considering commercial support funded by sponsors; nothing is on offer yet. If you would use or sponsor it, please open an issue here and say what you want to build and what you would need. Issues are public, so leave out what is confidential. The open source work, this library included, can be supported through [GitHub Sponsors](https://github.com/sponsors/jasagiri).
+
+## License
+
+MIT License.

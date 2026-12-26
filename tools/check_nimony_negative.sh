@@ -6,6 +6,9 @@
 #   examples/nimony/negative/ok_<name>.nim : compile must pass; ok_<name>.report,
 #       when present, lists lines the plugin's report must contain, ok_<name>.model
 #       lines of the .tla file
+#   examples/nimony/whole/<name>.nim with <name>.msgs : compiles, and then
+#       tools/check_program.sh must refuse the program and print every line
+#   examples/nimony/whole/ok_<name>.nim : both must pass
 # Needs a nimony build.
 #
 #   NIMONY=<path to nimony> tools/check_nimony_negative.sh
@@ -56,6 +59,21 @@ for ok in "$dir"/ok_*.nim; do
       grep -qxF -- "$want" "$out/$name/Gate.tla" || { echo "FAIL: $name: the model lacks: $want" >&2; failures=$((failures+1)); }
     done < "$dir/$name.model"
   fi
+done
+
+# SPEC: WP-1 .. WP-4
+for prog in examples/nimony/whole/*.nim; do
+  name=$(basename "$prog" .nim)
+  case "$name" in *_defs) continue ;; esac
+  STATEMODEL_OUT="$out/whole" "$nimony" c -r --nimcache:"$out/nc_whole_$name" "$prog" >"$out/$name.out" 2>&1 || {
+    echo "FAIL: whole/$name did not compile and run" >&2; cat "$out/$name.out" >&2; failures=$((failures+1)); continue; }
+  rc=0
+  log=$(NIMONY="$nimony" bash tools/check_program.sh "$out/nc_whole_$name" "$prog" 2>&1) || rc=$?
+  case "$name" in ok_*) want_rc=0 ;; *) want_rc=1 ;; esac
+  [ "$rc" -eq "$want_rc" ] || { echo "FAIL: whole/$name: the check of the program ended with $rc and not $want_rc" >&2; printf '%s\n' "$log" >&2; failures=$((failures+1)); continue; }
+  [ "$want_rc" -eq 0 ] || while IFS= read -r want; do
+    case "$log" in *"$want"*) ;; *) echo "FAIL: whole/$name: output lacks: $want" >&2; printf '%s\n' "$log" >&2; failures=$((failures+1)) ;; esac
+  done < "examples/nimony/whole/$name.msgs"
 done
 
 # An importer of a machine writes nothing of its own: only the defining module did.

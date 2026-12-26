@@ -9,12 +9,16 @@
 #                               program runs on as it was. 4: see applied.
 #   live.sh applied <prog.nim>  says that the version that was allowed last runs now
 #
+# Each time it also checks the program as a whole (tools/check_program.sh), which a plugin
+# cannot do: a machine that threads share without a lock, 'emit', an invariant that nobody reads.
+#
 # Always reload with this script. It tells the check what became of a version that was
 # allowed; after a bare "nifexec reload" everything is refused until that is known.
 # Everything it writes is in <dir of prog>/live. NIMONY and NIFEXEC name the two programs.
 set -euo pipefail
-[ $# -eq 2 ] || { sed -n '2,16p' "$0" >&2; exit 2; }
+[ $# -eq 2 ] || { sed -n '2,17p' "$0" >&2; exit 2; }
 nimony=${NIMONY:-nimony}; nifexec=${NIFEXEC:-nifexec}
+tools=$(cd "$(dirname "$0")" && pwd)
 cd "$(dirname "$2")"
 prog=$(basename "$2")
 export STATEMODEL_OUT=$PWD/live
@@ -47,7 +51,9 @@ case $1 in
   run)
     rm -rf "$STATEMODEL_OUT"
     mkdir -p "$STATEMODEL_OUT"
+    NIMONY=$nimony bash "$tools/check_program.sh" --build "$STATEMODEL_OUT/check"
     build="$(printf '%q ' "$nimony" n --opt:none --noLinking --nimcache:"$cache" "$prog")"
+    build+="&& $(printf '%q ' "$STATEMODEL_OUT/check" "$cache" "$prog")"
     eval "$build"
     main=$(main_module)
     taken_over
@@ -71,5 +77,5 @@ case $1 in
     exit $rc
     ;;
   applied) taken_over ;;
-  *) sed -n '2,16p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,17p' "$0" >&2; exit 2 ;;
 esac

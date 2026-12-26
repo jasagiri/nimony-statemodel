@@ -15,7 +15,15 @@ fail() { echo "FAIL: $1" >&2; tail -5 "$work/out.txt" >&2 || true; exit 1; }
 
 # use <step file>: makes it the program. The paths in it are relative to the examples.
 use() { sed "s|\.\./\.\./\.\./|$root/|" "$root/examples/live/booking/$1" > "$work/prog.nim"; }
-start() { : > "$work/out.txt"; bash tools/live.sh run "$work/prog.nim" > "$work/out.txt" 2>&1 & runner=$!; }
+# start: builds the program and the check of whole programs first, which takes a while
+start() {
+  : > "$work/out.txt"
+  bash tools/live.sh run "$work/prog.nim" > "$work/out.txt" 2>&1 & runner=$!
+  while ! grep -q ": Ann" "$work/out.txt"; do
+    kill -0 "$runner" 2>/dev/null || fail "the program does not start"
+    sleep 0.2
+  done
+}
 # says <text>: the program prints it from now on
 says() {
   local from i
@@ -42,7 +50,7 @@ for s in 1 2 3; do
 done
 
 # LR-2: without the check the second one sells the slot twice, so there is something to prevent
-unchecked() { use "$1"; sed -i.bak 's/Booking {\.plugin: .*\.} = object/Booking = object/' "$work/prog.nim"; ! grep -q plugin "$work/prog.nim" || fail "the check is still there"; }
+unchecked() { use "$1"; sed -i.bak -e 's/Booking {\.plugin: .*\.} = object/Booking = object/' -e 's/ {\.mustHold\.}//' "$work/prog.nim"; ! grep -q 'plugin\|{\.mustHold' "$work/prog.nim" || fail "the check is still there"; }
 unchecked step1.nim
 start
 says "one: Ann Paid, Bob Away"
@@ -89,6 +97,19 @@ says "four: Ann Paid, Bob Away"
 bash tools/live.sh applied "$work/prog.nim"
 bash tools/live.sh reload "$work/prog.nim" > "$work/reload.txt" 2>&1 || { cat "$work/reload.txt" >&2; fail "refused although the outcome is known"; }
 says "five: Ann Paid, Bob Away"
+
+# LR-8: what only the check of the whole program sees is refused as well, however often, and
+# the next version that is right takes over
+cp "$work/prog.nim" "$work/good.nim"
+echo '{.emit: "/* any C code */".}' > "$work/emits_defs.nim"
+{ echo 'import emits_defs'; sed 's/"five: /"no: /' "$work/good.nim"; } > "$work/prog.nim"
+for try in 1 2; do
+  rc=0
+  bash tools/live.sh reload "$work/prog.nim" > "$work/reload.txt" 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] && grep -q "emits_defs.nim.*'emit' in a program" "$work/reload.txt" || { cat "$work/reload.txt" >&2; fail "emit in another module was not refused at try $try ($rc)"; }
+done
+says "five: Ann Paid, Bob Away"
+cp "$work/good.nim" "$work/prog.nim"
 
 # LR-7: a transition goes away in two steps
 perl -0pi -e 's/proc pay\(b: var Booking; u: Users\) =\n.*?\n\n/proc pay(b: var Booking; u: Users) = discard\n\n/s; s/"five: /"six: /' "$work/prog.nim"
