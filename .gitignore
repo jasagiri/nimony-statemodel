@@ -1,0 +1,6 @@
+bin/
+nimcache/
+# what the plugin and tools/live.sh write
+statechart/
+examples/live/*/live/
+examples/live/*/prog.nim

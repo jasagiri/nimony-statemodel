@@ -1,0 +1,4 @@
+transitions recognised: 4
+procs taking var Gate: 5
+not recognised as transitions: 1
+  serve: it updates no state field

@@ -1,0 +1,7 @@
+    /\ ready = TRUE
+Swap ==
+    /\ mode' = "Off"
+    /\ mode' = IF mode = "Off" THEN "On" ELSE "Off"
+    /\ ready' = IF mode = "Off" THEN ready ELSE ready = FALSE
+    /\ mode' = IF mode = "Off" THEN "On" ELSE mode
+Restart ==

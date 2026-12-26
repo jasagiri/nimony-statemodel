@@ -1,0 +1,3 @@
+    Cardinality({u \in Users : held[u] = TRUE}) <= 1
+    /\ held' = [w \in Users |-> w = u]
+    /\ held' = [u \in Users |-> FALSE]

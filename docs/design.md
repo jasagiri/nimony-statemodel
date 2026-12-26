@@ -1,0 +1,61 @@
+# Design
+
+The rules that the tests name with `SPEC:`.
+
+## The model (SM, IX, IC)
+
+- SM-1: `validate` reports every unknown variable or set, value outside of a domain, wrong number of indexes, unbound or duplicate name and missing initial value. The writers return the same problems and no text for such a model.
+- SM-2: `toMermaid` draws the values of the only enum variable as states, and the transitions that change it as arrows.
+- SM-3: `toMermaid` refuses a model for which that is not possible, and says why.
+- SM-4: `toTla` writes the module in the order of the declarations. Variables that a transition does not change are listed as `UNCHANGED`.
+- SM-5: `toCfg` writes the specification, the constants, the invariants and the deadlock setting.
+- SM-6: `checkNextCoverage` reads the disjuncts of `Next` back from the text and compares them with the transitions of the model.
+- SM-7: `writeModelFiles` always writes `.tla` and `.cfg`, and `_props.tla` only if there is none. Failures are returned as problems.
+- SM-9: expressions get the parentheses that TLA+ needs.
+- IX-1 to IX-7: sets of numbers, variables with several indexes, updates of all elements, `ifElse`, and probes, which are written as definitions but not checked.
+- IC-1 to IC-5: several initial states, with `anyValue` and `initWhere`.
+- PF-1: `planModelFiles` returns names and texts, and no file at all for a model with problems.
+
+## Input for tlanif (NF)
+
+- NF-1, NF-2: the `.nif` files are written from the model and not from the TLA+ text. If they cannot be written, the reason is in `nifProblems`.
+- NF-3: of the handwritten `_props.tla` a subset of TLA+ is read. Anything else is a problem that names the invariant and the construct.
+- NF-4: a model whose names collide with those of the writer is refused.
+- NF-5, NF-6, NF-7: how types, `CheckAll` and the transitions are written.
+- NF-9: there is one file with all invariants and one for each of them.
+
+## Exploring (EX)
+
+- EX-1: every reachable state is visited once, breadth first.
+- EX-2: a violated invariant is reported with a shortest way to it.
+- EX-3: a value that leaves its domain violates `TypeOK`.
+- EX-4: what could not be checked completely is a problem and never a pass.
+- EX-5: a model with several initial states starts in all of them.
+- EX-6: the right side of an update reads the state before the transition.
+
+## Taking over from a running program (LV, LR)
+
+`<Machine>.running` lists the states the running program may be in and the signatures of its transitions. The plugin reads it. If the new version may take over, the plugin writes `<Machine>.pending`, the same list as it will be afterwards. `tools/live.sh` makes it the running one after `nifexec` has said that the reload was applied, because the plugin cannot know that.
+
+- LV-1: every state the version before could reach is carried over to the new fields, and the new transitions are followed from there.
+- LV-2: states of still older versions go on to count.
+- LV-3: a new invariant is refused if the program may already violate it.
+- LV-4: a new field is taken to be zero and to have its initial value; which one it is depends on how the global is initialized.
+- LV-5: a field that is gone or has another type, or enum values in another order, are refused.
+- LV-6: a transition that is gone or has another signature is refused, because code that is being executed goes on to call the old one. A transition may get a body that leaves the machine alone, and the version after that may drop it.
+- LV-7: a record that is damaged or cut short is refused. It must not pass for a program with fewer states.
+- LV-8: a version that cannot be checked is refused.
+- LR-1 to LR-7: the same with a real process, see `tools/check_live.sh`.
+- DF-2: for random pairs of versions, the states found by running the procs of both are the states the plugin finds.
+
+## Reading the code (ST)
+
+- ST-1: an assignment reads what the statements before it have written.
+- ST-2: a `proc` or a `func` can be a transition. The machine may be any of its parameters, and it may return a value.
+- ST-3: a write to a field is in the model, or it is a compile error.
+- ST-4: a transition does not call another routine of its module. A reload in between would run half of the old and half of the new version. A template is part of its caller.
+- ST-5: a transition is not `.passive`, since it could be suspended halfway.
+- ST-6: invariants are `bool` functions with the mark `mustHold`.
+- ST-7: a machine with invariants has no exported fields, is constructed only in its `init…` proc, and has no `.inline` transitions.
+- ST-8: elements of an index set are not named, since the model treats them alike.
+- DF-1: for random machines, the states found by running the procs are the states the plugin finds, and both agree on the invariant.

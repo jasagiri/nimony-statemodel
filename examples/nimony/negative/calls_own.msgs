@@ -1,0 +1,1 @@
+it calls 'close', which a reload may replace between two of its writes

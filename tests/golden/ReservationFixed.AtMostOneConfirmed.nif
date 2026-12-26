@@ -1,0 +1,42 @@
+(stmts
+  (constants :Users.0. :Atoms_.0.)
+  (models Users.0. :A.0. :B.0.)
+  (models Atoms_.0. :s_None.0. :s_Held.0. :s_Confirmed.0.)
+  (variables :status.0. :slotFree.0.)
+  (def :TypeOK.0.
+    (and
+      (forall :i_.0 Users.0.
+        (in (apply status.0. i_.0) (set s_None.0. s_Held.0. s_Confirmed.0.)))
+      (in slotFree.0. (bool))))
+  (def :AtMostOneConfirmed.0.
+    (le
+      (card (setcomp :u.0 Users.0. (eq (apply status.0. u.0) s_Confirmed.0.)))
+      1))
+  (def :Init.0.
+    (and
+      (prime status.0. (funof :i_.0 Users.0. s_None.0.))
+      (prime slotFree.0. (true))))
+  (def :Hold.0.
+    (exists :u.0 Users.0.
+      (and
+        (eq slotFree.0. (true))
+        (eq (apply status.0. u.0) s_None.0.)
+        (prime status.0. (except status.0. (mapsto u.0 s_Held.0.)))
+        (prime slotFree.0. (false)))))
+  (def :Expire.0.
+    (exists :u.0 Users.0.
+      (and
+        (eq (apply status.0. u.0) s_Held.0.)
+        (prime status.0. (except status.0. (mapsto u.0 s_None.0.)))
+        (prime slotFree.0. (true)))))
+  (def :PaymentNotify.0.
+    (exists :u.0 Users.0.
+      (and
+        (eq (apply status.0. u.0) s_Held.0.)
+        (prime status.0. (except status.0. (mapsto u.0 s_Confirmed.0.)))
+        (unchanged slotFree.0.))))
+  (def :Next.0. (or Hold.0. Expire.0. PaymentNotify.0.))
+  (def :CheckAll.0. (and TypeOK.0. AtMostOneConfirmed.0.))
+  (spec (always-stutter Init.0. Next.0. (tuple status.0. slotFree.0.)))
+  (check CheckAll.0.)
+)

@@ -1,0 +1,5 @@
+stateDiagram-v2
+    [*] --> None
+    None --> Held : Hold(u) [slotFree = TRUE]
+    Held --> None : Expire(u)
+    Held --> Confirmed : PaymentNotify(u)

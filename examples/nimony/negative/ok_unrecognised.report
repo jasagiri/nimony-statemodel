@@ -1,0 +1,5 @@
+transitions recognised: 1
+procs taking var Gate: 3
+not recognised as transitions: 2
+  isReady: it returns a value
+  touch: it updates no state field

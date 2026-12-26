@@ -1,0 +1,1 @@
+'OnIsReady' does not always hold: Init, Open, Close leads to mode=On ready=false

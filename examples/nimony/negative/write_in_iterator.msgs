@@ -1,0 +1,1 @@
+'each' takes the machine by var but cannot be mapped: only a proc or a func can be a transition
