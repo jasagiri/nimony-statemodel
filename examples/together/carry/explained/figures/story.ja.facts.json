@@ -1,0 +1,15 @@
+{
+ "labels": [
+  "1. 枠は Ann に売れた",
+  "v1: Paid Away false",
+  "2. sold を忘れた変換",
+  "result.place[u] = Paid",
+  "ビルド失敗",
+  "3. 売れたことも伝える",
+  "result.sold = true",
+  "適用",
+  "v2: Paid Held true",
+  "コード",
+  "データ"
+ ]
+}

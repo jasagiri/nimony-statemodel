@@ -1,0 +1,16 @@
+{
+ "labels": [
+  "1. サーバーが枠を 1 つ売る",
+  "44 Ann Paid, Bob Away",
+  "2. もう一度売ってしまう版",
+  "if b.status[u] == Away:",
+  "ビルド失敗",
+  "46 Ann Paid, Bob Away",
+  "3. 売らない版",
+  "if b.slotFree and b.status[u] == Away:",
+  "適用",
+  "98 Ann Paid, Bob Away",
+  "コード",
+  "データ"
+ ]
+}

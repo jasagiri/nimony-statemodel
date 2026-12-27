@@ -1,0 +1,15 @@
+{
+ "labels": [
+  "1. The slot is sold to Ann",
+  "one: Ann Paid, Bob Away",
+  "2. Whoever pays first gets it",
+  "if b.status[u] == Away:",
+  "build failed",
+  "3. Respect the old field, too",
+  "if b.slotFree and b.status[u] == Away:",
+  "applied",
+  "three: Ann Paid, Bob Away",
+  "code",
+  "data"
+ ]
+}

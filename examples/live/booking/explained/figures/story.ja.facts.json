@@ -1,0 +1,15 @@
+{
+ "labels": [
+  "1. 枠は Ann に売れた",
+  "one: Ann Paid, Bob Away",
+  "2. 先に払った人のものにする",
+  "if b.status[u] == Away:",
+  "ビルド失敗",
+  "3. 古い欄も見る",
+  "if b.slotFree and b.status[u] == Away:",
+  "適用",
+  "three: Ann Paid, Bob Away",
+  "コード",
+  "データ"
+ ]
+}

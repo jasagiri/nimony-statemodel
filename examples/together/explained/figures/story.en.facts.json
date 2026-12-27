@@ -1,0 +1,16 @@
+{
+ "labels": [
+  "1. A server sells one slot",
+  "44 Ann Paid, Bob Away",
+  "2. It would sell it again",
+  "if b.status[u] == Away:",
+  "build failed",
+  "46 Ann Paid, Bob Away",
+  "3. This one does not",
+  "if b.slotFree and b.status[u] == Away:",
+  "applied",
+  "98 Ann Paid, Bob Away",
+  "code",
+  "data"
+ ]
+}

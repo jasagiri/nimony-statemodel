@@ -1,0 +1,81 @@
+# Video 21, as it was recorded on macOS arm64. Seconds since the first line of output.
+# "|" is what the program printed, "$" is a command, below it its answer.
+
+  0.00 | 2 Ann Paid, Bob Away
+  0.61 | 4 Ann Paid, Bob Away
+  1.22 | 6 Ann Paid, Bob Away
+  1.83 | 8 Ann Paid, Bob Away
+  2.43 | 10 Ann Paid, Bob Away
+  3.03 | 12 Ann Paid, Bob Away
+  3.64 | 14 Ann Paid, Bob Away
+  4.25 | 16 Ann Paid, Bob Away
+  4.86 | 18 Ann Paid, Bob Away
+  5.47 | 20 Ann Paid, Bob Away
+  6.07 | 22 Ann Paid, Bob Away
+  6.68 | 24 Ann Paid, Bob Away
+  7.29 | 26 Ann Paid, Bob Away
+  7.89 | 28 Ann Paid, Bob Away
+  8.49 | 30 Ann Paid, Bob Away
+  9.10 | 32 Ann Paid, Bob Away
+  9.70 | 34 Ann Paid, Bob Away
+ 10.31 | 36 Ann Paid, Bob Away
+ 10.92 | 38 Ann Paid, Bob Away
+ 11.53 | 40 Ann Paid, Bob Away
+ 12.14 | 42 Ann Paid, Bob Away
+ 12.75 | 44 Ann Paid, Bob Away
+ 13.03   the changed source is saved
+ 13.22 $ bash nimony-statemodel/tools/live.sh reload server.nim
+         the build failed, the program runs on unchanged
+         server.nim(20, 69) Error: statechart Booking: the running program could break 'SoldOnce': Init, Hold(Ann), Pay(Ann), RELOAD, Hold(Bob), Pay(Bob) leads to status[Ann]=Paid status[Bob]=Paid slotFree=false sold=true
+         [left out here: 2 lines with the commands of the build]
+         exit code 1
+ 13.36 | 46 Ann Paid, Bob Away
+ 13.96 | 48 Ann Paid, Bob Away
+ 14.57 | 50 Ann Paid, Bob Away
+ 15.18 | 52 Ann Paid, Bob Away
+ 15.78 | 54 Ann Paid, Bob Away
+ 16.39 | 56 Ann Paid, Bob Away
+ 17.00 | 58 Ann Paid, Bob Away
+ 17.60 | 60 Ann Paid, Bob Away
+ 18.21 | 62 Ann Paid, Bob Away
+ 18.81 | 64 Ann Paid, Bob Away
+ 19.42 | 66 Ann Paid, Bob Away
+ 20.03 | 68 Ann Paid, Bob Away
+ 20.63 | 70 Ann Paid, Bob Away
+ 21.23 | 72 Ann Paid, Bob Away
+ 21.84 | 74 Ann Paid, Bob Away
+ 22.45 | 76 Ann Paid, Bob Away
+ 23.06 | 78 Ann Paid, Bob Away
+ 23.67 | 80 Ann Paid, Bob Away
+ 24.28 | 82 Ann Paid, Bob Away
+ 24.88 | 84 Ann Paid, Bob Away
+ 25.51 | 86 Ann Paid, Bob Away
+ 26.11 | 88 Ann Paid, Bob Away
+ 26.71 | 90 Ann Paid, Bob Away
+ 27.23   the changed source is saved
+ 27.32 | 92 Ann Paid, Bob Away
+ 27.93 | 94 Ann Paid, Bob Away
+ 28.56 | 96 Ann Paid, Bob Away
+ 28.59 $ bash nimony-statemodel/tools/live.sh reload server.nim
+         applied in 1296.9 ms (build 711.7 ms, link 318.3 ms, program stopped 266.4 ms)
+         changed: pay.0.serz854ct1
+         changed: `ini.0.serz854ct1
+         changed: hold.0.serz854ct1
+         changed: initBooking.0.serz854ct1
+         NOT in effect yet: ``ini.0.serz854ct1` is still executing its old code; the new version runs when it is called again
+         note: global variable `booking.0.serz854ct1` has a new layout and keeps its value; new: `sold.0`
+         note: module-level code of `serz854ct1` is not what this program ran when it started, and does not run again
+         exit code 0
+ 29.16 | 98 Ann Paid, Bob Away
+ 29.77 | 100 Ann Paid, Bob Away
+ 30.39 | 102 Ann Paid, Bob Away
+ 30.99 | 104 Ann Paid, Bob Away
+ 31.60 | 106 Ann Paid, Bob Away
+ 32.21 | 108 Ann Paid, Bob Away
+ 32.82 | 110 Ann Paid, Bob Away
+ 33.43 | 112 Ann Paid, Bob Away
+ 34.04 | 114 Ann Paid, Bob Away
+ 34.65 | 116 Ann Paid, Bob Away
+ 35.25 | 118 Ann Paid, Bob Away
+ 35.86 | 120 Ann Paid, Bob Away
+ 36.47 | 122 Ann Paid, Bob Away

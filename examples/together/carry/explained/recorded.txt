@@ -1,0 +1,73 @@
+# Video 20, as it was recorded on macOS arm64. Seconds since the first line of output.
+# "|" is what the program printed, "$" is a command, below it its answer.
+
+  0.00 | v1: Paid Away false
+  0.70 | v1: Paid Away false
+  1.41 | v1: Paid Away false
+  2.11 | v1: Paid Away false
+  2.82 | v1: Paid Away false
+  3.52 | v1: Paid Away false
+  4.23 | v1: Paid Away false
+  4.93 | v1: Paid Away false
+  5.63 | v1: Paid Away false
+  6.34 | v1: Paid Away false
+  7.04 | v1: Paid Away false
+  7.75 | v1: Paid Away false
+  8.45 | v1: Paid Away false
+  9.16 | v1: Paid Away false
+  9.86 | v1: Paid Away false
+ 10.57 | v1: Paid Away false
+ 11.27 | v1: Paid Away false
+ 11.97 | v1: Paid Away false
+ 12.67 | v1: Paid Away false
+ 13.38 | v1: Paid Away false
+ 14.01   the changed source is saved
+ 14.08 | v1: Paid Away false
+ 14.78 | v1: Paid Away false
+ 14.85 $ bash nimony-statemodel/tools/live.sh reload seats.nim
+         the build failed, the program runs on unchanged
+         seats.nim(18, 67) Error: statechart Seats: the running program could break 'SoldOnce': Init, Hold(Ann), Pay(Ann), RELOAD (now place[Ann]=Paid place[Bob]=Free sold=false), Take(Bob), Settle(Bob) leads to place[Ann]=Paid place[Bob]=Paid sold=true
+         [left out here: 2 lines with the commands of the build]
+         exit code 1
+ 15.48 | v1: Paid Away false
+ 16.18 | v1: Paid Away false
+ 16.89 | v1: Paid Away false
+ 17.59 | v1: Paid Away false
+ 18.29 | v1: Paid Away false
+ 19.00 | v1: Paid Away false
+ 19.70 | v1: Paid Away false
+ 20.40 | v1: Paid Away false
+ 21.11 | v1: Paid Away false
+ 21.81 | v1: Paid Away false
+ 22.51 | v1: Paid Away false
+ 23.21 | v1: Paid Away false
+ 23.92 | v1: Paid Away false
+ 24.62 | v1: Paid Away false
+ 25.33 | v1: Paid Away false
+ 26.03 | v1: Paid Away false
+ 26.74 | v1: Paid Away false
+ 27.44 | v1: Paid Away false
+ 28.14 | v1: Paid Away false
+ 28.84 | v1: Paid Away false
+ 29.55 | v1: Paid Away false
+ 29.86   the changed source is saved
+ 30.25 | v1: Paid Away false
+ 30.95 | v1: Paid Away false
+ 31.66 | v1: Paid Away false
+ 32.00 $ bash nimony-statemodel/tools/live.sh reload seats.nim
+         applied in 1986.8 ms (build 1772.6 ms, link 210.3 ms, program stopped 3.9 ms)
+         changed: main.0.seaq6vbu9
+         changed: fit.9.Io8maq91
+         changed: step.0.seaq6vbu9
+         NOT in effect yet: `main.0.seaq6vbu9` is still executing its old code; the new version runs when it is called again
+         exit code 0
+ 32.36 | v2: Paid Held true
+ 33.07 | v2: Paid Held true
+ 33.77 | v2: Paid Held true
+ 34.47 | v2: Paid Held true
+ 35.17 | v2: Paid Held true
+ 35.87 | v2: Paid Held true
+ 36.58 | v2: Paid Held true
+ 37.28 | v2: Paid Held true
+ 37.99 | v2: Paid Held true
+ 38.69 | v2: Paid Held true

@@ -2,6 +2,8 @@
 
 Video 21 in [the comment on nimony#3651](https://github.com/nim-lang/nimony/pull/3651#issuecomment-8109041263). `carry/` is [video 20](carry).
 
+[Explained on one page](explained/README.md), with a figure and what was printed in the video ([Japanese](explained/README.ja.md)); `explained/dist/` has it as HTML.
+
 Two libraries and the live reload of nimony in one program. A server sells one slot, a client asks
 all the time over one connection, and the server gets a new version.
 

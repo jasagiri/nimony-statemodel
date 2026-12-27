@@ -1,0 +1,20 @@
+{
+ "checks": [
+  {
+   "name": "diff2",
+   "cmd": "diff ../server1.nim ../server2.nim; true",
+   "expect": [
+    ">     sold: bool",
+    "<   result = Booking(status: [Away, Away], slotFree: true)"
+   ]
+  },
+  {
+   "name": "diff3",
+   "cmd": "diff ../server2.nim ../server3.nim; true",
+   "expect": [
+    "<   if b.status[u] == Away: b.status[u] = Held",
+    ">   if b.slotFree and b.status[u] == Away: b.status[u] = Held"
+   ]
+  }
+ ]
+}

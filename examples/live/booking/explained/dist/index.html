@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can a version be right and still be wrong for the program that is running?</title>
+<style>:root { --bg: #ffffff; --fg: #1f2328; --muted: #57606a; --line: #d0d7de; --code: #f6f8fa; --accent: #0550ae; --fig: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #0d1117; --fg: #e6edf3; --muted: #9da7b3; --line: #30363d; --code: #161b22; --accent: #79c0ff; --fig: #ffffff; }
+}
+:root[data-theme="dark"] { --bg: #0d1117; --fg: #e6edf3; --muted: #9da7b3; --line: #30363d; --code: #161b22; --accent: #79c0ff; --fig: #ffffff; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.75 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px 96px; }
+h1 { font-size: 1.8rem; line-height: 1.35; }
+h2 { margin-top: 2.6em; padding-top: .6em; border-top: 1px solid var(--line); font-size: 1.35rem; }
+h3 { margin-top: 1.8em; font-size: 1.1rem; }
+a { color: var(--accent); }
+code { background: var(--code); padding: .1em .3em; border-radius: 4px; font-size: .9em; }
+pre { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; line-height: 1.5; }
+pre code { background: none; padding: 0; }
+table { border-collapse: collapse; width: 100%; display: block; overflow-x: auto; font-size: .93rem; }
+th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+blockquote { margin: 1em 0; padding: .2em 1em; border-left: 4px solid var(--line); color: var(--muted); }
+figure { margin: 1.5em 0; }
+figure svg { display: block; max-width: 100%; max-height: 720px; width: auto; height: auto; margin: 0 auto; background: var(--fig); border-radius: 6px; }
+figcaption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: .4em; }
+details { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin: .6em 0; }
+summary { cursor: pointer; font-weight: 600; }
+nav.book { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: .93rem; }
+</style>
+</head>
+<body><main>
+
+<h1>Can a version be right and still be wrong for the program that is running?</h1>
+<blockquote>
+<p>Written for: someone who can read Nim and has seen the video, or only its title, but has not read the code of the live reload (assumed, not asked). Left out: how a reload works inside, which is in <code>doc/live_reload.md</code> of the pull request. Time: 3 minutes.</p>
+</blockquote>
+<p><a href="index.ja.html">日本語</a> · <a href="https://github.com/nim-lang/nimony/pull/3651#issuecomment-8109041263">Video 19</a> · <a href="https://github.com/jasagiri/nimony-statemodel/tree/main/examples/live/booking">Source</a></p>
+<p><strong>Yes. The new rules never sell the slot twice if you start afresh. Here it is sold already, and the new field does not know that.</strong></p>
+<h2>On one page</h2>
+<figure role="img" aria-label="The steps from top to bottom, beside two lanes that never break: the code in use and the data"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 424" width="520" height="424" font-family="Helvetica, Arial, 'Hiragino Sans', 'Noto Sans JP', sans-serif" role="img" aria-label="The steps from top to bottom, beside two lanes that never break: the code in use and the data"><rect width="520" height="424" fill="#ffffff"/>
+<text x="46" y="24" font-size="15" fill="#0550ae" text-anchor="end">code</text>
+<text x="52" y="24" font-size="15" fill="#7d4e00">data</text>
+<rect x="16" y="34" width="28" height="376" fill="#ddf4ff" stroke="#0550ae"/>
+<rect x="52" y="34" width="28" height="376" fill="#fff8c5" stroke="#9a6700"/>
+<circle cx="30" cy="64" r="11" fill="#0550ae"/>
+<text x="30" y="69" font-size="15" fill="#ffffff" font-weight="700" text-anchor="middle">1</text>
+<circle cx="30" cy="355" r="11" fill="#0550ae"/>
+<text x="30" y="360" font-size="15" fill="#ffffff" font-weight="700" text-anchor="middle">3</text>
+<text x="96" y="70" font-size="17" fill="#1f2328" font-weight="700" xml:space="preserve">1. The slot is sold to Ann</text>
+<line x1="80" y1="101" x2="92" y2="101" stroke="#0550ae" stroke-width="1.5"/>
+<text x="96" y="106" font-size="15" fill="#0550ae" font-family="ui-monospace, Menlo, monospace"  xml:space="preserve">one: Ann Paid, Bob Away</text>
+<line x1="96" y1="126" x2="504" y2="126" stroke="#d0d7de"/>
+<text x="96" y="152" font-size="17" fill="#1f2328" font-weight="700" xml:space="preserve">2. Whoever pays first gets it</text>
+<rect x="96" y="166" width="223.69" height="28" fill="#f6f8fa" stroke="#57606a"/>
+<text x="104" y="185" font-size="15" fill="#1f2328" font-family="ui-monospace, Menlo, monospace"  xml:space="preserve">if b.status[u] == Away:</text>
+<line x1="150" y1="213" x2="91" y2="213" stroke="#b42318" stroke-width="2"/>
+<line x1="150" y1="194" x2="150" y2="214" stroke="#b42318" stroke-width="2"/>
+<path d="M82 208 l10 10 m0 -10 l-10 10" stroke="#b42318" stroke-width="3" fill="none"/>
+<text x="160" y="218" font-size="15" fill="#b42318" font-weight="700" xml:space="preserve">build failed</text>
+<line x1="80" y1="243" x2="92" y2="243" stroke="#0550ae" stroke-width="1.5"/>
+<text x="96" y="248" font-size="15" fill="#0550ae" font-family="ui-monospace, Menlo, monospace"  xml:space="preserve">one: Ann Paid, Bob Away</text>
+<line x1="96" y1="268" x2="504" y2="268" stroke="#d0d7de"/>
+<text x="96" y="294" font-size="17" fill="#1f2328" font-weight="700" xml:space="preserve">3. Respect the old field, too</text>
+<rect x="96" y="308" width="359.14" height="28" fill="#f6f8fa" stroke="#57606a"/>
+<text x="104" y="327" font-size="15" fill="#1f2328" font-family="ui-monospace, Menlo, monospace"  xml:space="preserve">if b.slotFree and b.status[u] == Away:</text>
+<line x1="150" y1="355" x2="47" y2="355" stroke="#1a7f37" stroke-width="2"/>
+<line x1="150" y1="336" x2="150" y2="356" stroke="#1a7f37" stroke-width="2"/>
+<path d="M48 350 L40 355 L48 360 Z" fill="#1a7f37"/>
+<text x="160" y="360" font-size="15" fill="#1a7f37" font-weight="700" xml:space="preserve">applied</text>
+<line x1="80" y1="385" x2="92" y2="385" stroke="#0550ae" stroke-width="1.5"/>
+<text x="96" y="390" font-size="15" fill="#0550ae" font-family="ui-monospace, Menlo, monospace"  xml:space="preserve">three: Ann Paid, Bob Away</text>
+</svg>
+<figcaption>The steps from top to bottom, beside two lanes that never break: the code in use and the data</figcaption></figure>
+<p>The left lane is the code: the number is the step whose code new calls reach. The right lane is the data. Both belong to one process, which runs from top to bottom.</p>
+<table>
+<thead>
+<tr>
+<th>What changes</th>
+<th>What stays</th>
+<th>Why it can stay</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>hold</code> and <code>pay</code>, and a new field <code>sold</code></td>
+<td>Who has paid, and <code>slotFree</code></td>
+<td>The new version is checked from every state in which the running program may be, not only from its own start</td>
+</tr>
+</tbody></table>
+<h2>Step by step</h2>
+<h3>1. The slot is sold to Ann</h3>
+<p>One slot, sold to Ann. <code>mustHold</code> says what must always be true: it is sold at most once.</p>
+<h3>2. Whoever pays first gets it</h3>
+<p>A new rule: everybody may hold, the first to pay gets it. Started afresh, this is right.</p>
+<pre><code class="language-diff">&gt;     sold: bool
+...
+&lt;   result = Booking(status: [Away, Away], slotFree: true)
+&gt;   result = Booking(status: [Away, Away], slotFree: true, sold: false)
+...
+&lt;   if b.slotFree and b.status[u] == Away:
+&lt;     b.status[u] = Held
+&lt;     b.slotFree = false
+&gt;   if b.status[u] == Away: b.status[u] = Held
+...
+&lt;   if b.status[u] == Held: b.status[u] = Paid
+&gt;   if b.status[u] == Held and not b.sold:
+&gt;     b.status[u] = Paid
+&gt;     b.sold = true
+...
+&lt;   echo &quot;one: Ann &quot;, $booking.status[Ann], &quot;, Bob &quot;, $booking.status[Bob]
+&gt;   echo &quot;two: Ann &quot;, $booking.status[Ann], &quot;, Bob &quot;, $booking.status[Bob]
+</code></pre>
+<p>Refused: here the slot is sold already, and Bob could buy it again. The steps to it are shown.</p>
+<pre><code> 14.09 | one: Ann Paid, Bob Away
+ 14.32 $ bash nimony-statemodel/tools/live.sh reload booking.nim
+         the build failed, the program runs on unchanged
+         booking.nim(12, 69) Error: statechart Booking: the running program could break &#39;SoldOnce&#39;: Init, Hold(Ann), Pay(Ann), RELOAD, Hold(Bob), Pay(Bob) leads to status[Ann]=Paid status[Bob]=Paid slotFree=false sold=true
+         [left out here: 2 lines with the commands of the build]
+         exit code 1
+ 14.79 | one: Ann Paid, Bob Away
+ 15.50 | one: Ann Paid, Bob Away
+</code></pre>
+<h3>3. Respect the old field, too</h3>
+<p>Respect what the old field knows, too.</p>
+<pre><code class="language-diff">&lt;   if b.status[u] == Away: b.status[u] = Held
+&gt;   if b.slotFree and b.status[u] == Away: b.status[u] = Held
+...
+&lt;   echo &quot;two: Ann &quot;, $booking.status[Ann], &quot;, Bob &quot;, $booking.status[Bob]
+&gt;   echo &quot;three: Ann &quot;, $booking.status[Ann], &quot;, Bob &quot;, $booking.status[Bob]
+</code></pre>
+<p>Now it takes over, and the slot is sold only once.</p>
+<pre><code> 30.47 | three: Ann Paid, Bob Away
+ 30.55 $ bash nimony-statemodel/tools/live.sh reload booking.nim
+         applied in 2047.0 ms (build 1624.0 ms, link 52.3 ms, program stopped 370.6 ms)
+         changed: pay.0.boop7kblp1
+         changed: initBooking.0.boop7kblp1
+         changed: hold.0.boop7kblp1
+         changed: step.0.boop7kblp1
+         changed: `ini.0.boop7kblp1
+         note: global variable `booking.1.boop7kblp1` has a new layout and keeps its value; new: `sold.0`
+         note: module-level code of `boop7kblp1` is not what this program ran when it started, and does not run again
+         exit code 0
+ 31.17 | three: Ann Paid, Bob Away
+ 31.87 | three: Ann Paid, Bob Away
+</code></pre>
+<h2>Why it goes on</h2>
+<p><code>soldOnce</code> is marked with <code>{.mustHold.}</code>. While the program is compiled, a plugin goes through all states that <code>hold</code> and <code>pay</code> can lead to. For a reload it begins with the states of the running version. The new field <code>sold</code> starts as <code>false</code>, although Ann has paid. From there Bob can hold and pay, and the build stops with exactly these steps.</p>
+<h2>Where it ends</h2>
+<ul>
+<li>Of what the program should do, it knows only the rules that somebody has written down.</li>
+<li>Only state machines small enough to go through completely can be checked.</li>
+<li>Needs nimony-statemodel, and the reload has to go through its <code>tools/live.sh</code>; the pull request does not contain it.</li>
+<li>The outputs are from the recording of the video (macOS arm64). Its pauses are longer than in the published source, so that one can follow. The time at <code>$</code> is when the answer came, not when the command was given. Times and counts differ from run to run.</li>
+</ul>
+<p>Numbers such as 05 or 16 are other examples: <a href="https://github.com/jasagiri/nimony/tree/live-examples/examples/live">01 to 14</a>, <a href="https://github.com/nim-lang/nimony/pull/3651#issuecomment-8109041263">15 to 22</a>.</p>
+<h2>Check yourself</h2>
+<ol>
+<li>Would step 2 be accepted if you started it as a new program?</li>
+</ol>
+<details><summary>Answer</summary>Yes. Then <code>sold</code> is right from the first sale on.</details><ol start="2">
+<li>Why does step 3 need <code>slotFree</code>, although there is <code>sold</code>?</li>
+</ol>
+<details><summary>Answer</summary><code>sold</code> knows nothing about sales before the reload. <code>slotFree</code> does.</details><ol start="3">
+<li>What would <code>nifexec reload</code> have said to step 2 without the plugin?</li>
+</ol>
+<details><summary>Answer</summary>It would have applied it, and Bob would have bought the slot, too. <code>nifexec</code> compares types and code, not what they mean.</details><h2>Run it</h2>
+<p>It needs a nimony with <code>nifexec</code>, which the pull request adds. How to start it is in the <a href="https://github.com/jasagiri/nimony-statemodel/blob/main/examples/live/booking/README.md">README</a> of the example.</p>
+
+
+</main></body>
+</html>

@@ -1,0 +1,15 @@
+{
+ "labels": [
+  "1. The slot is sold to Ann",
+  "v1: Paid Away false",
+  "2. sold is forgotten",
+  "result.place[u] = Paid",
+  "build failed",
+  "3. The conversion says it",
+  "result.sold = true",
+  "applied",
+  "v2: Paid Held true",
+  "code",
+  "data"
+ ]
+}
