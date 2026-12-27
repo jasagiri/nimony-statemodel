@@ -6,7 +6,7 @@ Write a state machine in [nimony](https://github.com/nim-lang/nimony), say what 
 
 With `nifexec` ([nimony#3651](https://github.com/nim-lang/nimony/pull/3651), not merged yet) nimony can replace the code of a running program. A new version that is correct on its own can still be wrong for a program that is running, because that program is in a state which only the old version could reach.
 
-[`examples/live/booking`](examples/live/booking) sells one slot. In `step1.nim` the slot is gone as soon as somebody holds it. In `step2.nim` everybody may hold it, the first to pay gets it, and a new field `sold` says so:
+[`examples/live/booking`](examples/live/booking) (video 19, see [the examples](examples)) sells one slot. In `step1.nim` the slot is gone as soon as somebody holds it. In `step2.nim` everybody may hold it, the first to pay gets it, and a new field `sold` says so:
 
 ```nim
 func soldOnce(b: Booking): bool {.mustHold.} =

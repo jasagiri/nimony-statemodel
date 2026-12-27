@@ -1,4 +1,6 @@
-# A server that is asked while it is replaced
+# Video 21: a server that is asked while it is replaced
+
+Video 21 in [the comment on nimony#3651](https://github.com/nim-lang/nimony/pull/3651#issuecomment-8109041263). `carry/` is [video 20](carry).
 
 Two libraries and the live reload of nimony in one program. A server sells one slot, a client asks
 all the time over one connection, and the server gets a new version.
