@@ -3,4 +3,4 @@
 
 template mustHold*() {.pragma.}
   ## 'func f(m: Machine): bool {.mustHold.}' is true in every state, or the module does
-  ## not compile.
+  ## not compile. Without the mark it is not checked: if nobody can call it, that is an error.

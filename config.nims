@@ -17,6 +17,7 @@ task nimonycheck, "the core compiles and runs under nimony":
 
 task nimonynegative, "what the plugin accepts and refuses":
   exec "bash tools/check_nimony_negative.sh"
+  exec "bash examples/first/check.sh"
 
 task extraction, "random machines: what the plugin says against what the procs do":
   exec "bash tools/check_extraction.sh"

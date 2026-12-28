@@ -1,0 +1,67 @@
+$ nimony c -r forgets.nim
+forgets.nim(7, 54) Error: statechart Oven: 'NeverHeatsOpen' does not always hold: Init, Start, OpenDoor leads to door=Open heating=true
+exit code 1
+
+$ nimony c -r oven.nim
+door Open, heating false
+exit code 0
+$ cat statechart/Oven.report.txt
+model: Oven
+procs taking var Oven: 4
+transitions recognised: 4
+IR transitions: 4
+Next disjuncts: 4
+not recognised as transitions: 0
+invariants checked while compiling: 1
+  NeverHeatsOpen
+$ tools/check_program.sh nc oven.nim
+exit code 0
+
+$ nimony c -r outside.nim
+outside.nim(34, 14) Error: statechart Oven: a field of Oven is written outside of a transition
+exit code 1
+
+$ nimony c -r no_plugin.nim
+door Open, heating false
+exit code 0
+$ cat statechart/Oven.report.txt
+(there is no such file)
+$ tools/check_program.sh nc no_plugin.nim
+no_plugin.nim(14, 1) Error: nobody checks the invariant 'neverHeatsOpen': it takes no machine, which is an object type with {.plugin: "…/statechart".}
+exit code 1
+
+$ nimony c -r no_mark.nim
+no_mark.nim(14, 1) Error: statechart Oven: nobody calls 'neverHeatsOpen', and it is not checked; if it must always hold, write {.mustHold.} after its result and put it next to the type Oven, else export or remove it
+exit code 1
+
+$ nimony c -r exported.nim
+door Open, heating false
+exit code 0
+$ cat statechart/Oven.report.txt
+model: Oven
+procs taking var Oven: 4
+transitions recognised: 4
+IR transitions: 4
+Next disjuncts: 4
+not recognised as transitions: 0
+no invariant is checked: no function has the mark mustHold
+not marked mustHold: 1
+  neverHeatsOpen
+$ tools/check_program.sh nc exported.nim
+exit code 0
+$ cat statechart/Oven.moves
+statemodel-moves 1
+cells door heating
+starts 1
+state Closed false
+state Closed true
+state Open false
+state Open true
+move 0 1 Start
+move 0 2 OpenDoor
+move 1 0 Stop
+move 1 3 OpenDoor
+move 2 0 CloseDoor
+move 3 2 Stop
+move 3 1 CloseDoor
+end

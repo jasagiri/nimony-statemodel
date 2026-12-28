@@ -35,6 +35,7 @@ type
     findings*: seq[Finding]   # writes that the model would miss (a compile error)
     problems*: seq[string]    # module-level problems (no fields, no initial state)
     conversions*: seq[Conversion]  # procs that make the machine out of an older type
+    unmarked*: seq[string]    # routines from the machine to bool that are not invariants
 
   ValueKind = enum
     vkBool, vkInt, vkEnum, vkIndex   # vkIndex: a member of an index set
@@ -1019,6 +1020,35 @@ func unreadInvariants*(stmts: seq[Node], typeSym: string, own: bool): seq[Findin
 
 func isExported(def: Node): bool = def.kid(1).kind != nkEmpty
 
+func isUsedIn(n: Node, full: string): bool =
+  ## Also in code that is not semchecked, where a routine is only a name.
+  if n.kind == nkSym and n.text == full: return true
+  if n.kind == nkIdent and n.text == full.baseName: return true
+  for k in n.kids:
+    if isUsedIn(k, full): return true
+  false
+
+func unmarked(stmts: seq[Node], typeSym: string): seq[int] =
+  ## Where the routines are that could be invariants, a machine alone to bool, without the mark.
+  result = @[]
+  for i, s in stmts:
+    if (s.isTag("func") or s.isTag("proc")) and not hasPragma(s, "mustHold") and s.kid(5).isTag("bool") and
+       s.kid(4).kids.len == 1 and s.kid(4).kid(0).kid(3).kind == nkSym and s.kid(4).kid(0).kid(3).text == typeSym:
+      result.add i
+
+func forgottenMarks*(stmts: seq[Node], typeSym: string): seq[Finding] =
+  ## A function that nobody can call is there for one reason only: somebody took it for an
+  ## invariant and forgot the mark. One that is called or exported may just answer a question.
+  result = @[]
+  for i in unmarked(stmts, typeSym):
+    if stmts[i].isExported or hasPragma(stmts[i], "exportc"): continue
+    var used = false
+    for k, s in stmts:
+      if k != i and isUsedIn(s, stmts[i].kid0Text): used = true
+    if not used:
+      result.add Finding(at: i, text: "nobody calls '" & procName(stmts[i]) & "', and it is not checked; if it must always hold, " &
+        "write {.mustHold.} after its result and put it next to the type " & typeSym.baseName & ", else export or remove it")
+
 func plain(n: Node): string =
   ## A type as text, without the parts of the names that a new version changes.
   case n.kind
@@ -1400,7 +1430,8 @@ func extractMachine*(trigger: string, stmts: seq[Node], propsNames: seq[string])
   ## trigger: the full symbol of the machine's type. stmts: the statements of the module.
   let machine = trigger.baseName
   result = Extraction(model: Model(name: machine), signatures: @[], harmless: @[], varProcs: 0, transitions: 0,
-                      declined: @[], unrecognised: @[], findings: @[], problems: @[], conversions: @[])
+                      declined: @[], unrecognised: @[], findings: @[], problems: @[], conversions: @[],
+                      unmarked: @[])
   var suffix = ""           # "M.0.mod" gives ".mod"
   for ch in trigger:
     if ch == '.': suffix = ""
@@ -1473,6 +1504,8 @@ func extractMachine*(trigger: string, stmts: seq[Node], propsNames: seq[string])
     if not v.ok: result.findings.add Finding(at: routineAt[i], text: "the invariant '" & nm & "' cannot be mapped: " & v.why)
     else: m.invariants.add Invariant(name: capital(nm), body: v.e)
   for f in unreadInvariants(stmts, trigger, true): result.findings.add f
+  for f in forgottenMarks(stmts, trigger): result.findings.add f
+  for i in unmarked(stmts, trigger): result.unmarked.add procName(stmts[i])
   let strict = m.invariants.len > 0
   if strict:
     let made = defaultState(c, result.problems)

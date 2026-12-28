@@ -4,3 +4,5 @@ nimcache/
 statechart/
 examples/live/*/live/
 examples/live/*/prog.nim
+# what ekotoba draws to look at
+.figure-check/

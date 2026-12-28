@@ -10,6 +10,7 @@
 #       tools/check_program.sh must refuse the program and print every line
 #   examples/nimony/whole/ok_<name>.nim : both must pass
 # Needs a nimony build.
+# SPEC: ST-14, ST-15 (forgotten_*, import_forgotten, ok_unmarked)
 #
 #   NIMONY=<path to nimony> tools/check_nimony_negative.sh
 set -euo pipefail

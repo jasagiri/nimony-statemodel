@@ -1,0 +1,39 @@
+{
+ "checks": [
+  {
+   "name": "fix",
+   "cmd": "diff ../forgets.nim ../oven.nim; true",
+   "expect": [
+    ">   o.heating = false"
+   ]
+  },
+  {
+   "name": "outside",
+   "cmd": "diff ../oven.nim ../outside.nim; true",
+   "expect": [
+    "> oven.heating = true"
+   ]
+  },
+  {
+   "name": "no_plugin",
+   "cmd": "diff ../forgets.nim ../no_plugin.nim; true",
+   "expect": [
+    ">   Oven = object"
+   ]
+  },
+  {
+   "name": "no_mark",
+   "cmd": "diff ../forgets.nim ../no_mark.nim; true",
+   "expect": [
+    "> func neverHeatsOpen(o: Oven): bool ="
+   ]
+  },
+  {
+   "name": "exported",
+   "cmd": "diff ../no_mark.nim ../exported.nim; true",
+   "expect": [
+    "> func neverHeatsOpen*(o: Oven): bool ="
+   ]
+  }
+ ]
+}

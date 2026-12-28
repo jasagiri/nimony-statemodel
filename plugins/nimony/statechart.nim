@@ -142,6 +142,8 @@ proc process(inp: NifCursor, typesIn: NifCursor): NifBuilder =
     if not declared:             # an importer: the definition is not here
       for f in unreadInvariants(stmts, trig, false):
         return failTree("statechart " & machine & ": " & f.text, infos[f.at])
+      for f in forgottenMarks(stmts, trig):
+        return failTree("statechart " & machine & ": " & f.text, infos[f.at])
       var problem = ""
       let strict = checksInvariants(outDir() & "/" & machine & ".report.txt", problem)
       if problem.len > 0:
@@ -184,6 +186,11 @@ proc process(inp: NifCursor, typesIn: NifCursor): NifBuilder =
     if ex.model.invariants.len > 0:
       report.add "invariants checked while compiling: " & $ex.model.invariants.len & "\n"
       for i in ex.model.invariants: report.add "  " & i.name & "\n"
+    else:
+      report.add "no invariant is checked: no function has the mark mustHold\n"
+    if ex.unmarked.len > 0:
+      report.add "not marked mustHold: " & $ex.unmarked.len & "\n"
+      for u in ex.unmarked: report.add "  " & u & "\n"
     if plan.nifProblems.len > 0:
       report.add "tlanif specification cannot be written:\n"
       for p in plan.nifProblems: report.add "  " & p & "\n"

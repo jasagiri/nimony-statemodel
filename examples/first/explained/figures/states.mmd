@@ -1,0 +1,20 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 480
+---
+flowchart TB
+  start("Init") --> idle
+  idle["Closed, heating=false"]
+  hot["Closed, heating=true"]
+  open["Open, heating=false"]
+  bad["Open, heating=true"]
+  idle -->|Start| hot
+  hot -->|Stop| idle
+  idle -->|OpenDoor| open
+  open -->|CloseDoor| idle
+  hot -->|OpenDoor| bad
+  bad -->|Stop| open
+  bad -->|CloseDoor| hot
+  classDef broken fill:#ffebe9,stroke:#b42318,stroke-width:3px,color:#1f2328
+  class bad broken

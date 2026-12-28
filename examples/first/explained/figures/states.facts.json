@@ -1,0 +1,26 @@
+{
+ "labels": [
+  "Init",
+  "Closed, heating=false",
+  "Closed, heating=true",
+  "Open, heating=false",
+  "Open, heating=true",
+  "Start",
+  "Stop",
+  "OpenDoor",
+  "CloseDoor"
+ ],
+ "forbidden": [
+  "Reload"
+ ],
+ "edges": [
+  "start->idle",
+  "idle->hot",
+  "hot->idle",
+  "idle->open",
+  "open->idle",
+  "hot->bad",
+  "bad->open",
+  "bad->hot"
+ ]
+}

@@ -48,7 +48,7 @@ cp step3.nim prog.nim
 ../../../tools/live.sh reload prog.nim      # applied
 ```
 
-Without a running program the check works with a plain `nimony c`, and `nifexec` is not needed.
+Without a running program the check works with a plain `nimony c`, and `nifexec` is not needed. [`examples/first`](examples/first) starts there: a small machine that is refused, the line that makes it right, and [one page](examples/first/explained/README.md) on what a refusal and a success mean.
 
 ## What is checked
 
@@ -62,6 +62,7 @@ Booking {.plugin: "path/to/plugins/nimony/statechart".} = object
 - **Transitions**: every `proc` or `func` that changes the machine through a `var` parameter. They may use `if`, `case`, `for u in Users`, `let`, an early `return`, templates and a result. A machine without invariants may also use `requires`; with invariants use an `if`, because `-d:danger` removes the check that `requires` stands for.
 - **Invariants**: a `func` from the machine to `bool`, with loops, counting and early returns. It is written next to the type, also through `include`, `when` or a template. In a place where nobody would check it, it is a compile error.
 - **The start**: the default values of the fields are the values that `init…` gives, so that `newSeq`, `setLen` and `default` make a machine in its initial state, too.
+- **The report**: `statechart/<Machine>.report.txt` names the invariants that were checked. A function from the machine to `bool` without `mustHold` is a compile error if it is neither exported nor called, because then the mark was forgotten. Otherwise it is let through, and the report lists it as not marked. `STATEMODEL_OUT` names another directory.
 - **Everything else that could change the machine is a compile error**, with the reason: a write outside of a transition, an address of a field, a `.passive` transition, a call from one transition to another. The model does not silently leave out a write it recognizes.
 
 A plugin sees one module at a time. What only the whole program shows is checked after compiling, by `tools/live.sh` on every start and reload, and otherwise by

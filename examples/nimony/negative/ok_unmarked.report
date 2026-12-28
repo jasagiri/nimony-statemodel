@@ -1,0 +1,6 @@
+invariants checked while compiling: 1
+not marked mustHold: 4
+  isReady
+  isOn
+  isOff
+  isShut

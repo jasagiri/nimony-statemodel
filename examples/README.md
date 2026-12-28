@@ -4,6 +4,7 @@ The numbers are those of the videos in [the comment on nimony#3651](https://gith
 
 | Video | Directory | What it shows |
 |---|---|---|
+| – | [`first`](first) | Start here for a machine of your own: a version that is refused, one that is accepted, and two that nobody checked |
 | 19 | [`live/booking`](live/booking) | A version that is right on its own is refused, because the running program is in a state where it is wrong |
 | 20 | [`together/carry`](together/carry) | The conversion of the state is checked before it runs |
 | 21 | [`together`](together) | The check of 19 on a server, while a client stays connected |

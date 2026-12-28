@@ -1,6 +1,6 @@
 # Design
 
-The rules that the tests name with `SPEC:`.
+The rules of the core and of the plugin. The tests name theirs with `SPEC:`. Most of those for reading the code (ST) have no such mark: the cases in `examples/nimony/negative` stand for them; a case that has to be refused comes with its message.
 
 ## The model (SM, IX, IC)
 
@@ -57,6 +57,7 @@ The rules that the tests name with `SPEC:`.
 - MG-5: the conversion that is checked is the one that runs. The old type in the source has to be the one on record, and nothing else may call the conversion.
 - MG-6: what old code still writes to the old value is not lost. typedwire does not convert while somebody holds the old box, and raises `BadOperation`.
 - MG-7: the converted states go on to count at the next reload.
+- MG-9: the check needs nothing but this repository. nimony-typedwire converts the value while the program runs.
 
 ## Comparing two models (GM)
 
@@ -77,6 +78,9 @@ The rules that the tests name with `SPEC:`.
 - ST-11: with invariants, a transition has no `requires`, since compiling without bound checks removes it.
 - ST-12: what `include`, `when` and templates leave in the module is read like the rest of it.
 - ST-13: an invariant in a place where it would not be read is an error.
+- ST-14: a function that takes only the machine and returns `bool`, has no `mustHold`, is not exported (nor `.exportc`) and is not used in its module is an error, also in a module that imports the machine.
+- ST-15: the report names every such function that is let through, and says so if no invariant is checked at all.
+- DF-1: for random machines, the states found by running the procs are the states the plugin finds, and both agree on the invariant.
 
 ## The whole program (WP)
 
@@ -90,4 +94,3 @@ nimony leaves every module, after its semantic check, in the nimcache. `tools/ch
 - WP-6: `tools/live.sh` runs this check on every start and reload.
 
 Code of the standard library, also as a template or a generic in the program, and the hooks that the compiler makes are trusted.
-- DF-1: for random machines, the states found by running the procs are the states the plugin finds, and both agree on the invariant.
