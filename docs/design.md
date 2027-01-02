@@ -73,13 +73,14 @@ The rules of the core and of the plugin. The tests name theirs with `SPEC:`. Mos
 - ST-6: invariants are `bool` functions with the mark `mustHold`.
 - ST-7: a machine with invariants has no exported fields, is constructed only in its `init…` proc, and has no `.inline` transitions.
 - ST-8: elements of an index set are not named, since the model treats them alike.
-- ST-9: in a machine with invariants, the default value of every field is its initial value, so that `newSeq`, `setLen`, `move` and `default` make a machine in its initial state.
-- ST-10: with invariants, a variable without a value, a `.noinit` result, a procedure with `uninit` in its name, a cast to the machine, and `emit` or `asm` in a module that uses the machine are refused.
+- ST-9: in a machine with invariants, the default value of every field is its initial value, so that `newSeq`, `setLen`, `move` and `default` make a machine in its initial state. A constructor whose values are all those of the initial state is let through everywhere, since that is what `move` and `default` leave in the code.
+- ST-10: with invariants, a variable without a value, a `.noinit` result, a procedure with `uninit` in its name, a cast to the machine, and `emit` or `asm` in a module that uses the machine are refused. `uninit` with the length 0 is let through: `@[]` stands for it.
 - ST-11: with invariants, a transition has no `requires`, since compiling without bound checks removes it.
 - ST-12: what `include`, `when` and templates leave in the module is read like the rest of it.
 - ST-13: an invariant in a place where it would not be read is an error.
 - ST-14: a function that takes only the machine and returns `bool`, has no `mustHold`, is not exported (nor `.exportc`) and is not used in its module is an error, also in a module that imports the machine.
 - ST-15: the report names every such function that is let through, and says so if no invariant is checked at all.
+- ST-16: a parameter that is an index may be `sink`.
 - DF-1: for random machines, the states found by running the procs are the states the plugin finds, and both agree on the invariant.
 
 ## The whole program (WP)
@@ -87,11 +88,13 @@ The rules of the core and of the plugin. The tests name theirs with `SPEC:`. Mos
 nimony leaves every module, after its semantic check, in the nimcache. `tools/check_program.sh` reads them with the library that plugins use.
 
 - WP-1: the address of something that leads to a machine with invariants, and a cast to or from it, are refused. Fields, arrays, `ref`s and instances of generics are followed through all modules.
-- WP-2: a global that leads to such a machine is used in `{.cast(assumeSync).}` only with a lock.
+- WP-2: a global that leads to such a machine is used in `{.cast(assumeSync).}` only with a lock. In a program that starts threads WP-8 takes its place.
 - WP-3: `emit` and `asm` are refused. The native backend leaves `emit` out without a word. C goes into a file of its own, with `{.compile.}`.
 - WP-4: a `mustHold` routine that takes no machine is refused.
 - WP-5: only modules that the main module reaches by imports count. The nimcache still has those of earlier versions.
 - WP-6: `tools/live.sh` runs this check on every start and reload.
 - WP-7: in a program that calls `maybeHotCodeReload`, a loop that goes on across versions (nothing leaves it, or the call is in it) is in a `.passive` proc and changes a machine only through `.passive` calls. The loop itself runs in the code it began with; such a call is where a new version takes over for certain. The error names the proc to change. Not seen: a proc that is handed over as a value, and a loop with a condition that runs for a long time.
+- WP-8: in a program that starts threads, a machine in a global, or behind a `ref` of a type that a global leads to, is used only with a lock, in every module. `{.feature: "assumeSync".}` leaves no trace in a compiled module, so it makes no difference. Handing the `ref` on is not a use. Behind a global closure every `ref` counts, since nobody can see what it captured. Which lock it is, is not checked.
+- WP-9: a program starts threads if its imports lead to `std/rawthreads`, or if it declares `pthread_create` or the like. Threads that a C file starts are not seen.
 
 Code of the standard library, also as a template or a generic in the program, and the hooks that the compiler makes are trusted.

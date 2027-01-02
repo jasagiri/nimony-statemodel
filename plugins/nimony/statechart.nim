@@ -73,10 +73,18 @@ proc readText(path: string, problem: var string): string =
   except ErrorCode as e:
     problem = "cannot read " & path & ": " & $e
 
-proc checksInvariants(report: string, problem: var string): bool =
+const startLine = "starts as:"
+
+proc checksInvariants(report: string, start: var seq[string], problem: var string): bool =
   ## What the module that defines the machine wrote about it. That one is compiled first, so
   ## without its report nothing is known (its result came from a cache of another output directory).
-  result = "invariants checked while compiling" in readText(report, problem)
+  let text = readText(report, problem)
+  result = "invariants checked while compiling" in text
+  start = @[]
+  for line in text.splitLines:
+    if line.startsWith(startLine):
+      for part in line.substr(startLine.len).split(' '):
+        if part.len > 0: start.add part
   if problem.len == 0: dependsOn report
 
 proc checkTakeover(ex: Extraction, dir: string): string =
@@ -145,11 +153,12 @@ proc process(inp: NifCursor, typesIn: NifCursor): NifBuilder =
       for f in forgottenMarks(stmts, trig):
         return failTree("statechart " & machine & ": " & f.text, infos[f.at])
       var problem = ""
-      let strict = checksInvariants(outDir() & "/" & machine & ".report.txt", problem)
+      var start: seq[string] = @[]
+      let strict = checksInvariants(outDir() & "/" & machine & ".report.txt", start, problem)
       if problem.len > 0:
         return failTree("statechart " & machine & ": " & problem & "; compile again with an empty nimcache", infos[0])
       if strict:
-        for f in scanImporter(trig, stmts):
+        for f in scanImporter(trig, stmts, start):
           return failTree("statechart " & machine & ": " & f.text, infos[f.at])
       continue
     let inv = invariantNames(info.filePath, machine)
@@ -186,6 +195,9 @@ proc process(inp: NifCursor, typesIn: NifCursor): NifBuilder =
     if ex.model.invariants.len > 0:
       report.add "invariants checked while compiling: " & $ex.model.invariants.len & "\n"
       for i in ex.model.invariants: report.add "  " & i.name & "\n"
+      report.add startLine
+      for s in startOf(ex.model): report.add " " & s
+      report.add "\n"
     else:
       report.add "no invariant is checked: no function has the mark mustHold\n"
     if ex.unmarked.len > 0:

@@ -93,7 +93,7 @@ The plugin also writes the model as TLA+ (`.tla`, `.cfg`), as input of [tlanif](
 - More than 200 000 states are an error, not a pass.
 - Threads share a machine only as a global that is used in `withLock`. A transition is taken as one step, so everything else is refused, also what would be right.
 - It does not look into C files, and what a C library keeps in its memory is not part of the model.
-- `{.feature: "assumeSync".}` says that a program has a single thread. Nobody checks whether that is true.
+- `{.feature: "assumeSync".}` switches off the check of nimony for shared globals. In a program that starts threads, `tools/check_program.sh` still refuses a machine that they could reach without a lock. It does not see threads that a C file starts.
 - Always reload with `tools/live.sh`: the plugin cannot see whether a reload took place.
 
 The idea of verifying an update together with the version before it is older than this repository, see Hayden, Magill, Hicks, N. Foster and J. S. Foster, *Specifying and Verifying the Correctness of Dynamic Software Updates* (VSTTE 2012).

@@ -1,0 +1,1 @@
+a Gate that threads may share is used without a lock

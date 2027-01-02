@@ -29,6 +29,57 @@ proc importsOf(m: Module): seq[string] =
       for k in s.kids:
         if k.isTag("kv"): result.add k.kid0Text
 
+proc stdCache(cache, main: string): string =
+  ## nimony keeps the modules of the standard library elsewhere and names that directory in
+  ## the plan of the build. "" if it does not: then they are in the cache of the program.
+  result = ""
+  const option = "--stdcachedir"
+  var plan = ""
+  try:
+    plan = readFile(cache & "/" & main & ".build.nif")
+  except ErrorCode as e:
+    stderr.write "checkprogram: cannot read the plan of the build of " & main & ": " & $e & "\n"
+    return
+  let at = plan.find(option)
+  if at < 0: return
+  var i = at + option.len
+  if plan.substr(i).startsWith("\\3A"): i = i + 3
+  else: i = i + 1
+  while i < plan.len and plan[i] != '"':
+    result.add plan[i]
+    inc i
+
+proc startsStdThreads(modules: seq[Module], files: seq[string], mine: seq[bool], std: string, ok: var bool): bool =
+  ## Does the program have std/rawthreads, also through other modules of the library? All
+  ## threads of the library begin there.
+  ok = true
+  result = false
+  var seen: seq[string] = @[]
+  var todo: seq[string] = @[]
+  for i in 0 ..< modules.len:
+    if mine[i]:
+      if files[i].endsWith("/std/rawthreads.nim"): return true
+      for name in importsOf(modules[i]): todo.add name
+  while todo.len > 0:
+    let name = todo.pop
+    var known = false
+    for s in seen:
+      if s == name: known = true
+    for m in modules:
+      if m.id == name: known = true
+    if known: continue
+    seen.add name
+    let f = std & "/" & name & ".s.nif"
+    if std.len == 0 or not fileExists(f):
+      stderr.write "checkprogram: the module " & name & " is neither in the cache nor in " & std & "\n"
+      ok = false
+      return
+    var inp = loadPluginInput(f)
+    if inp.info.filePath.endsWith("/std/rawthreads.nim"): return true
+    var head = firstChild(inp)
+    if head.hasMore:
+      for next in importsOf(Module(id: name, stmts: @[toNode(head)], std: true)): todo.add next
+
 proc used(modules: seq[Module], main: int): seq[bool] =
   ## The cache still has the modules that an earlier version of the program imported.
   result = @[]
@@ -111,7 +162,12 @@ proc run(cache, prog: string): int =
   let mine = used(modules, main)
   for i in 0 ..< modules.len:
     if not mine[i]: modules[i].stmts = @[]
-  let problems = checkProgram(modules)
+  var files: seq[string] = @[]
+  for s in sources: files.add s.file
+  var found = false
+  let threads = startsStdThreads(modules, files, mine, stdCache(cache, modules[main].id), found)
+  if not found: return 2
+  let problems = checkProgram(modules, threads)
   for p in problems:
     let info = sources[p.module].infos[p.at]
     let pos = info.lineCol

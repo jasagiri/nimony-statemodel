@@ -90,6 +90,7 @@ type
     enums: seq[EnumInfo]
     holders: seq[string] # every variable, parameter and field that is a machine
     containers: seq[string]  # the types of the module that have a machine inside
+    start: seq[string]   # the initial state, as 'field=value'
 
   Run = object
     ## Where the execution of a routine stands, in terms of the state before it.
@@ -121,7 +122,7 @@ func isUnsafeTag*(t: string): bool =
   ## What goes around the rules of the language.
   t == "addr" or t == "cast" or t == "emit" or t == "asm" or t == "pragmax" or t == "hconv" or t == "conv"
 
-func isSymbolLike(n: Node): bool = n.kind == nkSym or n.kind == nkSymDef
+func isSymbolLike*(n: Node): bool = n.kind == nkSym or n.kind == nkSymDef
 
 func isRoutine*(n: Node): bool =
   n.isTag("proc") or n.isTag("func") or n.isTag("method") or n.isTag("converter") or
@@ -1157,6 +1158,15 @@ func isTrustMe(n: Node): bool =
         for q in p.kid(0).kids:
           if q.isTag("assumeSync"): result = true
 
+func lockedAfter*(block0, statement: Node, held, before: bool): bool =
+  ## Whether the lock is held after this statement of a list. 'withLock' is there as the
+  ## statements it stands for, from the acquire to the one with the release.
+  result = held
+  let callee = calleeOf(statement)
+  if callee.kind == nkSym and block0.isTag("stmts"):
+    if callee.text.baseName == "acquire": result = true
+    elif callee.text.baseName == "release": result = before
+
 func scanShared(n: Node, machine: string, holders: seq[string], at: int, trusting, locked: bool, outp: var seq[Finding]) =
   ## nimony refuses a global that threads could share, except where it is told to trust the
   ## program. There a machine needs a lock, or its transitions are not single steps.
@@ -1169,12 +1179,9 @@ func scanShared(n: Node, machine: string, holders: seq[string], at: int, trustin
   var held = locked
   for k in n.kids:
     scanShared(k, machine, holders, at, inner, held, outp)
-    let callee = calleeOf(k)
-    if callee.kind == nkSym and n.isTag("stmts"):
-      if callee.text.baseName == "acquire": held = true
-      elif callee.text.baseName == "release": held = locked
+    held = lockedAfter(n, k, held, locked)
 
-func calls(n: Node, name: string): bool =
+func calls*(n: Node, name: string): bool =
   result = calleeOf(n).isSymbolLike and calleeOf(n).text.baseName == name
   for k in n.kids:
     if calls(k, name): return true
@@ -1191,6 +1198,43 @@ func sharedUnlocked*(stmts: seq[Node], machine: string, holders: seq[string]): s
       if calls(s, "release"): held = false
       elif calleeOf(s).isSymbolLike and calleeOf(s).text.baseName == "acquire": held = true
 
+func sameConst(n: Node, want: string): bool =
+  ## n is written as this value, or is an array of nothing else.
+  if n.isTag("expr") and n.kids.len == 1: return sameConst(n.kid(0), want)
+  if n.isTag("true") or n.isTag("false"): return n.text == want
+  if n.kind == nkInt: return $n.ival == want
+  if n.kind == nkSym: return n.text.baseName == want
+  if n.isTag("aconstr") and n.kids.len > 1:
+    for i in 1 ..< n.kids.len:
+      if not sameConst(n.kids[i], want): return false
+    return true
+  false
+
+func buildsStart(n: Node, start: seq[string]): bool =
+  ## The constructor makes the machine in its initial state. 'default' and 'move' of a type
+  ## with a machine in it leave such a one behind. A field that is not given has its default
+  ## value, which is the initial one (ST-9).
+  if start.len == 0: return false
+  for i in 1 ..< n.kids.len:
+    let kv = n.kids[i]
+    if not kv.isTag("kv"): return false
+    var ok = false
+    for s in start:
+      let name = kv.kid(0).text.baseName & "="
+      if s.startsWith(name): ok = sameConst(kv.kid(1), s.substr(name.len))
+    if not ok: return false
+  true
+
+func startOf*(m: Model): seq[string] =
+  ## The initial state as 'field=value'; empty if a value is not a constant.
+  result = @[]
+  for v in m.init:
+    case v.value.kind
+    of ekBool: result.add v.varName & "=" & (if v.value.boolVal: "true" else: "false")
+    of ekInt: result.add v.varName & "=" & $v.value.intVal
+    of ekStr: result.add v.varName & "=" & v.value.name
+    else: return @[]
+
 func scan(n: Node, c: Ctx, routines: seq[Node], at: int, strict, inside: bool, outp: var seq[Finding]) =
   ## Everything that changes a machine, or could, without being a statement of a
   ## transition. inside: n is part of a transition or of the init proc, whose assignments
@@ -1206,7 +1250,7 @@ func scan(n: Node, c: Ctx, routines: seq[Node], at: int, strict, inside: bool, o
     outp.add Finding(at: at, text: "the address of a " & c.machine & " is taken, so it can be written unseen")
   if n.isRoutine and n.kid(5).isTag("mut") and mentionsField(n.kid(8), c):
     outp.add Finding(at: at, text: "'" & procName(n) & "' returns a place that can be written and uses fields of " & c.machine)
-  if strict and n.isTag("oconstr") and n.kid(0).isMachineType(c):
+  if strict and n.isTag("oconstr") and n.kid(0).isMachineType(c) and not buildsStart(n, c.start):
     outp.add Finding(at: at, text: "a " & c.machine & " is constructed outside of '" & c.initProc.baseName & "'")
   let callee = calleeOf(n)
   if callee.kind != nkEmpty:
@@ -1227,7 +1271,9 @@ func scan(n: Node, c: Ctx, routines: seq[Node], at: int, strict, inside: bool, o
     outp.add Finding(at: at, text: "'" & procName(n) & "' is .noinit, so the " & c.machine & " it returns may be anything")
   if strict and n.isTag("cast") and mentions(n.kid(0), @[c.typeSym]):
     outp.add Finding(at: at, text: "a cast makes a " & c.machine & " out of memory that holds something else")
-  if strict and callee.kind == nkSym and "uninit" in callee.text.baseName.toLowerAscii:
+  # '@[]' and the default value of a seq are 'newSeqUninit(0)', which makes no element
+  let makesNone = n.kids.len == 2 and n.kid(1).kind == nkInt and n.kid(1).ival == 0
+  if strict and callee.kind == nkSym and "uninit" in callee.text.baseName.toLowerAscii and not makesNone:
     outp.add Finding(at: at, text: "'" & callee.text.baseName & "' in a module that uses " & c.machine & " could make one without its initial state")
   if strict and (n.isTag("emit") or n.isTag("asm")):
     outp.add Finding(at: at, text: "'" & n.text & "' could change a " & c.machine & " unseen; put the C into a file of its own and use {.compile.}")
@@ -1413,12 +1459,12 @@ func callsTo(n: Node, full: string): bool =
     if callsTo(k, full): return true
   false
 
-func scanImporter*(trigger: string, stmts: seq[Node]): seq[Finding] =
+func scanImporter*(trigger: string, stmts: seq[Node], start: seq[string]): seq[Finding] =
   ## What a module that uses the machine of another one could do to it. Its fields are not
-  ## exported there (ST-7), so only the machine as a whole is left.
+  ## exported there (ST-7), so only the machine as a whole is left. start: see startOf.
   result = @[]
   var c = Ctx(machine: trigger.baseName, typeSym: trigger, machineFull: "", oldFull: "", oldFrom: 0, byElement: false, ownSuffix: "",
-              initProc: "init", initState: @[], fields: @[], enums: @[], holders: @[], containers: @[])
+              initProc: "init", initState: @[], fields: @[], enums: @[], holders: @[], containers: @[], start: start)
   for s in stmts: collectHolders(s, trigger, c.holders)
   collectContainers(stmts, c)
   for i, s in stmts:
@@ -1437,7 +1483,7 @@ func extractMachine*(trigger: string, stmts: seq[Node], propsNames: seq[string])
     if ch == '.': suffix = ""
     suffix.add ch
   var c = Ctx(machine: machine, typeSym: trigger, machineFull: "", oldFull: "", oldFrom: 0, byElement: false, ownSuffix: suffix,
-              initProc: "", initState: @[], fields: @[], enums: @[], holders: @[], containers: @[])
+              initProc: "", initState: @[], fields: @[], enums: @[], holders: @[], containers: @[], start: @[])
   var obj = emptyNode()
   var routines: seq[Node] = @[]
   var routineAt: seq[int] = @[]
@@ -1507,6 +1553,7 @@ func extractMachine*(trigger: string, stmts: seq[Node], propsNames: seq[string])
   for f in forgottenMarks(stmts, trigger): result.findings.add f
   for i in unmarked(stmts, trigger): result.unmarked.add procName(stmts[i])
   let strict = m.invariants.len > 0
+  c.start = startOf(m)
   if strict:
     let made = defaultState(c, result.problems)
     if result.problems.len > 0: return
@@ -1536,7 +1583,7 @@ func extractMachine*(trigger: string, stmts: seq[Node], propsNames: seq[string])
     var params: seq[Param] = @[]
     for k, pn in p.kid(4).kids:
       if k == mine[0]: continue
-      let t = pn.kid(3)
+      let t = if pn.kid(3).isTag("sink"): pn.kid(3).kid(0) else: pn.kid(3)
       let full = pn.kid(0).text
       if t.kind == nkSym and c.isIndexSet(t.text.baseName) and t.text.endsWith(c.ownSuffix):
         params.add Param(name: full.baseName, setName: t.text.baseName)
