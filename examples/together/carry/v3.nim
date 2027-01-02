@@ -1,7 +1,7 @@
 ## Code only. Booking stays: Place and Status share names of values, and nifexec refuses when these get other numbers.
 {.feature: "assumeSync".}   # one thread
 {.feature: "untyped".}
-import std / [syncio, os]
+import std / [syncio, os, livereload]
 import "../../../src/nim_statemodel/marks"
 import "../../../../nimony-typedwire/src/typedwire/slots"
 
@@ -39,7 +39,7 @@ proc settle(s: var Seats; u: Users) =
 
 var place = Slot()
 
-proc step() {.noinline.} =
+proc step() {.passive.} =
   try:
     let s = current(place, Seats)
     for u in Users:
@@ -50,10 +50,11 @@ proc step() {.noinline.} =
     echo "v3: waits, ", $e
   flushFile stdout
 
-proc main() {.noinline.} =
+proc main() {.passive.} =
   put place, initSeats()
   while true:
     step()
+    maybeHotCodeReload()   # a new version takes over here, and nowhere else
     sleep 20
 
 main()

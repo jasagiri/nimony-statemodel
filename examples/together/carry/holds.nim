@@ -1,7 +1,7 @@
 ## The same, but main keeps the box for as long as it runs.
 {.feature: "assumeSync".}   # one thread
 {.feature: "untyped".}
-import std / [syncio, os]
+import std / [syncio, os, livereload]
 import "../../../src/nim_statemodel/marks"
 import "../../../../nimony-typedwire/src/typedwire/slots"
 
@@ -33,7 +33,7 @@ proc pay(b: var Booking; u: Users) =
 
 var place = Slot()
 
-proc step() {.noinline.} =
+proc step() {.passive.} =
   try:
     let s = current(place, Booking)
     for u in Users:
@@ -44,12 +44,15 @@ proc step() {.noinline.} =
     echo "holds: waits, ", $e
   flushFile stdout
 
-proc main() {.noinline, raises.} =
+proc again(b: var Booking) {.passive.} = pay b, Ann
+
+proc main() {.passive, raises.} =
   put place, initBooking()
   let mine = current(place, Booking)
   while true:
     step()
-    pay mine.v, Ann
+    again mine.v           # the box is still this one, also after the type got a new name
+    maybeHotCodeReload()   # a new version takes over here, and nowhere else
     sleep 20
 
 try: main()

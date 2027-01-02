@@ -1,6 +1,6 @@
 ## What the plugin cannot see, because it looks at one module and runs only where a machine
 ## is known: the whole program, as plain nodes. No nimony API here.
-## Decisions: docs/design.md and 0013.
+## The rules WP-1 to WP-7: docs/design.md.
 import std / [strutils, tables]
 import extract
 
@@ -18,6 +18,13 @@ type
   Program = object
     leads: Table[string, string]      # a type from which a machine can be reached: which machine
     types: Table[string, Node]        # of every global, routine result and field, by its symbol
+    machines: seq[string]             # those with invariants, by their symbols
+    routines: Table[string, int]      # position in bodies, by symbol
+    bodies: seq[Body]
+
+  Body = object
+    decl: Node
+    module: int
 
 func isProcType(n: Node): bool = n.isTag("proctype") or n.isTag("itertype") or n.isTag("params")
 
@@ -49,7 +56,7 @@ func typeOf(n: Node, p: Program, locals: Table[string, Node], known: var bool): 
     if n.text in locals: result = locals.getOrDefault(n.text, emptyNode())
     elif n.text in p.types: result = p.types.getOrDefault(n.text, emptyNode())
     else: known = false
-  elif n.isTag("dot"):
+  elif n.isTag("dot") or n.isTag("ddot"):
     let key = fieldKey(n.kid(1).text, n.kid(3).text)
     if key in p.types: result = p.types.getOrDefault(key, emptyNode())
     else: known = false
@@ -104,6 +111,139 @@ func findMarks(n: Node, machines: Table[string, bool], module, at: int, outp: va
         "': it takes no machine, which is an object type with {.plugin: \"…/statechart\".}")
   for k in n.kids: findMarks(k, machines, module, at, outp, strict)
 
+func isPassive(routine: Node): bool = hasPragma(routine, "passive")
+
+func routineAt(callee: Node, p: Program): int =
+  if callee.kind == nkSym: p.routines.getOrDefault(callee.text, -1) else: -1
+
+func isMachineItself(t: Node, p: Program): bool =
+  ## A machine, or what the compiler follows to one without being asked.
+  if t.isTag("mut") or t.isTag("out") or t.isTag("lent") or t.isTag("sink") or t.isTag("ref"):
+    return isMachineItself(t.kid(0), p)
+  result = false
+  if t.kind == nkSym:
+    for m in p.machines:
+      if m == t.text: return true
+
+func writesInto(place: Node, p: Program, locals: Table[string, Node]): string =
+  ## The machine of which the assigned place is a part; "" if none.
+  var known = true
+  let t = typeOf(place, p, locals, known)
+  if known and isMachineItself(t, p): return reached(t, p)
+  if place.kind != nkTag or calleeOf(place).kind == nkSym: return ""
+  result = writesInto(place.kid(0), p, locals)
+
+func handsOver(arg: Node, p: Program, locals: Table[string, Node]): string =
+  ## The machine that a call may change through this argument; "" if none.
+  result = ""
+  if arg.isTag("haddr"): result = machineAt(arg.kid(0), p, locals)
+  elif arg.kind == nkSym and locals.getOrDefault(arg.text, emptyNode()).isTag("mut"):
+    result = machineAt(arg, p, locals)
+
+func changes(n: Node, p: Program, locals: seq[Table[string, Node]], module: int, passiveToo: bool,
+             seen: var seq[string], by: var string): string =
+  ## The machine that running n changes; "" if none is found. by: the routine called in n that
+  ## does it, "" when n does it itself. What a .passive proc does counts only with passiveToo.
+  result = ""
+  if n.kind != nkTag or n.isRoutine or n.isTag("type") or n.isTag("template") or n.isTag("delay"): return
+  if n.isTag("asgn"): result = writesInto(n.kid(0), p, locals[module])
+  elif n.isTag("inc") or n.isTag("dec"): result = writesInto(n.kid(1), p, locals[module])
+  if result.len > 0: return
+  let callee = calleeOf(n)
+  if callee.kind == nkSym:
+    if callee.text.baseName == "delay": return        # starts a task of its own
+    let at = routineAt(callee, p)
+    let passive = at >= 0 and isPassive(p.bodies[at].decl)
+    if passive == passiveToo:
+      for a in n.kids:
+        result = handsOver(a, p, locals[module])
+        if result.len > 0:
+          if passive: by = callee.text.baseName
+          return
+    if at >= 0 and (passiveToo or not passive) and callee.text notin seen:
+      seen.add callee.text
+      var inner = ""
+      # behind the .passive call everything counts, before it only what leads there
+      for k in p.bodies[at].decl.kids:
+        result = changes(k, p, locals, p.bodies[at].module, passiveToo, seen, inner)
+        if result.len == 0 and passive:
+          var fresh: seq[string] = @[]
+          result = changes(k, p, locals, p.bodies[at].module, false, fresh, inner)
+        if result.len > 0:
+          by = callee.text.baseName
+          return
+  for k in n.kids:
+    result = changes(k, p, locals, module, passiveToo, seen, by)
+    if result.len > 0: return
+
+func jumps(n: Node, outp: var seq[string], labels: var seq[string]): bool =
+  ## Collects where n jumps to and the labels in it. Result: it returns from its routine.
+  result = false
+  if n.isRoutine: return
+  if n.isTag("ret"): return true
+  if n.isTag("jmp"): outp.add n.kid0Text
+  elif n.isTag("lab"): labels.add n.kid0Text
+  for k in n.kids:
+    if jumps(k, outp, labels): result = true
+
+func takesOver(n: Node): bool =
+  ## Calls maybeHotCodeReload, here and not in a routine that it calls.
+  result = false
+  if n.isRoutine: return
+  let callee = calleeOf(n)
+  if callee.kind == nkSym and callee.text.baseName == "maybeHotCodeReload": return true
+  for k in n.kids:
+    if takesOver(k): return true
+
+func mentionsReload(n: Node): bool =
+  ## Like takesOver, also in the routines in it.
+  if takesOver(n): return true
+  result = false
+  for k in n.kids:
+    if mentionsReload(k): return true
+
+func outlivesVersion(loop: Node): bool =
+  ## Nothing leaves the loop, or a new version takes over in it: then its own code may be
+  ## that of an older version than the one that runs.
+  if takesOver(loop): return true
+  var targets: seq[string] = @[]
+  var labels: seq[string] = @[]
+  result = not jumps(loop, targets, labels)
+  for t in targets:
+    var inside = false
+    for l in labels:
+      if l == t: inside = true
+    if not inside: result = false
+
+func scanLoops(n: Node, p: Program, locals: seq[Table[string, Node]], module, at: int, passive: bool,
+               outp: var seq[Problem]) =
+  if n.isRoutine:
+    if hasPragma(n, "lifted") or n.kid(3).isTag("typevars"): return
+    for k in n.kids: scanLoops(k, p, locals, module, at, isPassive(n), outp)
+    return
+  if n.isTag("template") or n.isTag("type"): return
+  if n.isTag("loop") and outlivesVersion(n):
+    const why = ". A new version is certain to take over only where a .passive proc calls a .passive one; "
+    var seen: seq[string] = @[]
+    var by = ""
+    var m = ""
+    for k in n.kids:
+      if m.len == 0: m = changes(k, p, locals, module, false, seen, by)
+    if m.len > 0:
+      outp.add Problem(module: module, at: at, text: "statechart " & m & ": a loop that goes on across versions changes a " & m &
+        (if by.len == 0: " itself" & why & "move what the loop does into a .passive proc"
+         else: " through '" & by & "'" & why & "make '" & by & "' .passive"))
+      return
+    if not passive:
+      seen = @[]
+      for k in n.kids:
+        if m.len == 0: m = changes(k, p, locals, module, true, seen, by)
+      if m.len > 0:
+        outp.add Problem(module: module, at: at, text: "statechart " & m & ": a loop that goes on across versions changes a " & m &
+          " through '" & by & "', but is not in a .passive proc itself" & why & "put the loop into a .passive proc")
+        return
+  for k in n.kids: scanLoops(k, p, locals, module, at, passive, outp)
+
 func isMachineDecl(n: Node): bool =
   result = false
   if n.isTag("type"):
@@ -126,7 +266,8 @@ func checkProgram*(modules: seq[Module]): seq[Problem] =
     for k, s in m.stmts: findMarks(s, machines, i, k, result, strict)
   if strict.len == 0: return
 
-  var p = Program(leads: initTable[string, string](), types: initTable[string, Node]())
+  var p = Program(leads: initTable[string, string](), types: initTable[string, Node](), machines: strict,
+    routines: initTable[string, int](), bodies: @[])
   for s in strict: p.leads[s] = s.baseName
   var more = true
   while more:
@@ -159,6 +300,24 @@ func checkProgram*(modules: seq[Module]): seq[Problem] =
       scanProgram(s, p, locals, i, k, result)
     for f in sharedUnlocked(m.stmts, strict[0].baseName, holders):
       result.add Problem(module: i, at: f.at, text: "statechart " & strict[0].baseName & ": " & f.text)
+
+  # Loops count only in a program whose code can be replaced while it runs.
+  var replaceable = false
+  var perModule: seq[Table[string, Node]] = @[]
+  for i, m in modules:
+    var locals = initTable[string, Node]()
+    for s in m.stmts:
+      collectTypes(s, m.id, locals)
+      if m.std: continue
+      if mentionsReload(s): replaceable = true
+      if s.isRoutine:
+        p.routines[s.kid0Text] = p.bodies.len
+        p.bodies.add Body(decl: s, module: i)
+    perModule.add locals
+  if not replaceable: return
+  for i, m in modules:
+    if m.std: continue
+    for k, s in m.stmts: scanLoops(s, p, perModule, i, k, false, result)
 
 func lostMachines*(modules: seq[Module], running, replaced: seq[string]): seq[string] =
   ## The machines that the running program has and of which this version says nothing: a

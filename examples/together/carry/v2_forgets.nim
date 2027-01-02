@@ -1,7 +1,7 @@
 ## Another type, whose new field says that the slot is sold. The conversion does not set it.
 {.feature: "assumeSync".}   # one thread
 {.feature: "untyped".}
-import std / [syncio, os]
+import std / [syncio, os, livereload]
 import "../../../src/nim_statemodel/marks"
 import "../../../../nimony-typedwire/src/typedwire/slots"
 
@@ -43,7 +43,7 @@ proc upgrade(old: Booking): Seats =
 
 var place = Slot()
 
-proc step() {.noinline.} =
+proc step() {.passive.} =
   try:
     let s = current(place, upgrade)
     for u in Users:
@@ -54,10 +54,11 @@ proc step() {.noinline.} =
     echo "v2 forgets: waits, ", $e
   flushFile stdout
 
-proc main() {.noinline.} =
+proc main() {.passive.} =
   put place, initSeats()
   while true:
     step()
+    maybeHotCodeReload()   # a new version takes over here, and nowhere else
     sleep 20
 
 main()

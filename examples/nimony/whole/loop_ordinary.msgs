@@ -1,0 +1,3 @@
+a loop that goes on across versions changes a Gate through 'takeOver'
+make 'takeOver' .passive
+loop_ordinary.nim(16

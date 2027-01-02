@@ -26,6 +26,10 @@ repository (or `TYPEDWIRE` names it).
 
 - The types are declared on both sides on purpose: no module is shared, typedwire compares them.
 - One connection at a time, so no lock is needed.
+- A new version takes over in `maybeHotCodeReload` only. A task of its own calls it: while a client is connected
+  the loop in `main` does not come round, and a server that nobody asks has to take a new version, too.
+- `offer` is `.passive`: a call of such a proc reaches the version that runs now, also from a loop that goes on in its
+  old code.
 - It needs a `nifexec` in which an address that is no longer used does not keep a global in place.
   Older ones refuse `server3.nim` with "no moment was found".
 

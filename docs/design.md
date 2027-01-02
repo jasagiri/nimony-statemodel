@@ -92,5 +92,6 @@ nimony leaves every module, after its semantic check, in the nimcache. `tools/ch
 - WP-4: a `mustHold` routine that takes no machine is refused.
 - WP-5: only modules that the main module reaches by imports count. The nimcache still has those of earlier versions.
 - WP-6: `tools/live.sh` runs this check on every start and reload.
+- WP-7: in a program that calls `maybeHotCodeReload`, a loop that goes on across versions (nothing leaves it, or the call is in it) is in a `.passive` proc and changes a machine only through `.passive` calls. The loop itself runs in the code it began with; such a call is where a new version takes over for certain. The error names the proc to change. Not seen: a proc that is handed over as a value, and a loop with a condition that runs for a long time.
 
 Code of the standard library, also as a template or a generic in the program, and the hooks that the compiler makes are trusted.

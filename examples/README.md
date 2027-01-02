@@ -9,4 +9,5 @@ The numbers are those of the videos in [the comment on nimony#3651](https://gith
 | 20 | [`together/carry`](together/carry) | The conversion of the state is checked before it runs |
 | 21 | [`together`](together) | The check of 19 on a server, while a client stays connected |
 | – | [`rollout`](rollout) | The rules for giving a version to one machine after the other, as a state machine |
+| – | [`segment`](segment) | Two threads take memory from one segment: the same error found in a model and in the code, and what nimony proves about it |
 | – | `reservation`, `nimony` | Models and test cases for the plugin |

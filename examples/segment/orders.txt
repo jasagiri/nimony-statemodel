@@ -1,0 +1,3 @@
+as written: 1023 orders tried
+  AABABB: two blocks overlap
+rechecked: 1023 orders tried

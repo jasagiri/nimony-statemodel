@@ -1,0 +1,2 @@
+a loop that goes on across versions changes a Gate itself
+move what the loop does into a .passive proc

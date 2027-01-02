@@ -1,7 +1,7 @@
 ## One slot. The state is in a Slot, so its type may change while the program runs.
 {.feature: "assumeSync".}   # one thread
 {.feature: "untyped".}
-import std / [syncio, os]
+import std / [syncio, os, livereload]
 import "../../../src/nim_statemodel/marks"
 import "../../../../nimony-typedwire/src/typedwire/slots"
 
@@ -33,7 +33,7 @@ proc pay(b: var Booking; u: Users) =
 
 var place = Slot()
 
-proc step() {.noinline.} =
+proc step() {.passive.} =
   try:
     let s = current(place, Booking)
     for u in Users:
@@ -44,10 +44,11 @@ proc step() {.noinline.} =
     echo "v1: waits, ", $e
   flushFile stdout
 
-proc main() {.noinline.} =
+proc main() {.passive.} =
   put place, initBooking()
   while true:
     step()
+    maybeHotCodeReload()   # a new version takes over here, and nowhere else
     sleep 20
 
 main()

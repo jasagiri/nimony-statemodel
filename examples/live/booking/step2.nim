@@ -1,7 +1,7 @@
 ## Everybody may hold now, and the first one to pay gets the slot. Started afresh this
 ## version is right. In a program that has sold the slot the new field says false.
 {.feature: "assumeSync".}   # one thread
-import std / [syncio, os]
+import std / [syncio, os, livereload]
 import "../../../src/nim_statemodel/marks"
 
 type
@@ -37,15 +37,16 @@ proc visit(u: Users) =
   hold booking, u
   pay booking, u
 
-proc step() =
+proc step() {.passive.} =
   visit Ann
   visit Bob
   echo "two: Ann ", $booking.status[Ann], ", Bob ", $booking.status[Bob]
   flushFile stdout
 
-proc main() =
+proc main() {.passive.} =
   while true:
     step()
+    maybeHotCodeReload()   # a new version takes over here, and nowhere else
     sleep 50
 
 main()

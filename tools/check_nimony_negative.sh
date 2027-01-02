@@ -62,7 +62,7 @@ for ok in "$dir"/ok_*.nim; do
   fi
 done
 
-# SPEC: WP-1 .. WP-4
+# SPEC: WP-1 .. WP-4, WP-7 (loop_*, ok_loop*)
 for prog in examples/nimony/whole/*.nim; do
   name=$(basename "$prog" .nim)
   case "$name" in *_defs) continue ;; esac

@@ -1,6 +1,6 @@
 ## The same change for a program that is running: what the old field knows still counts.
 {.feature: "assumeSync".}   # one thread
-import std / [syncio, os]
+import std / [syncio, os, livereload]
 import "../../../src/nim_statemodel/marks"
 
 type
@@ -36,15 +36,16 @@ proc visit(u: Users) =
   hold booking, u
   pay booking, u
 
-proc step() =
+proc step() {.passive.} =
   visit Ann
   visit Bob
   echo "three: Ann ", $booking.status[Ann], ", Bob ", $booking.status[Bob]
   flushFile stdout
 
-proc main() =
+proc main() {.passive.} =
   while true:
     step()
+    maybeHotCodeReload()   # a new version takes over here, and nowhere else
     sleep 50
 
 main()

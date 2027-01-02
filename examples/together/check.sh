@@ -17,8 +17,8 @@ expect() { # file, text: in a line that is written from now on
   for _ in $(seq 200); do tail -n +$((n + 1)) "$w/$1" | grep -qF -- "$2" && return; sleep 0.05; done
   fail "expected: $2"
 }
-reload() { # version, exit code, text
-  local rc=0; use "$1" > "$w/prog.nim"
+reload() { # version, exit code, text, a change to it
+  local rc=0; use "$1" | sed -e "${4:-}" > "$w/prog.nim"
   bash tools/live.sh reload "$w/prog.nim" > "$w/reload.txt" 2>&1 || rc=$?
   [ $rc = "$2" ] || fail "reload of $1 ended with $rc"
   grep -qF -- "$3" "$w/reload.txt" || fail "reload of $1 does not say: $3"
@@ -38,4 +38,9 @@ reload server3 0 "applied"
 expect client.txt "Ann Paid, Bob Away"
 ! grep -q "FAILED\|Bob Paid" "$w/client.txt" || fail "the client"
 ! grep -q "connection lost" "$w/out.txt" || fail "the connection ended"
-echo "PASS: together, $(tail -n 1 "$w/client.txt" | cut -d" " -f1) calls over one connection"
+asked=$(tail -n 1 "$w/client.txt" | cut -d" " -f1)
+# a server that nobody asks takes a new version, too
+kill $c; wait $c 2> /dev/null || true; c=
+sleep 1
+reload server3 0 "applied" 's/accept failed/cannot accept/'
+echo "PASS: together, $asked calls over one connection"
